@@ -162,11 +162,20 @@ public abstract class WidgetWindow : Window
 
     internal IntPtr Handle => _hwnd;
 
-    /// <summary>Puts the widget back just above the desktop (the WndProc hook turns HWND_BOTTOM into that).</summary>
+    /// <summary>
+    /// Puts the widget right under the lowest app window, so it is under every app and above the desktop.
+    /// Does nothing when no app window is below it (it is in place) or none is open.
+    /// </summary>
     public void LowerToDesktop()
     {
-        if (_hwnd != IntPtr.Zero && !Preview && !IsGone)
-            Native.SetWindowPos(_hwnd, Native.HWND_BOTTOM, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        if (_hwnd == IntPtr.Zero || Preview || IsGone)
+            return;
+        var progman = Native.FindWindow("Progman", null);
+        if (progman == IntPtr.Zero || !Native.HasAppWindowBelow(_hwnd, progman))
+            return;
+        var lowest = Native.LowestAppWindow(progman);
+        if (lowest != IntPtr.Zero)
+            Native.SetWindowPos(_hwnd, lowest, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
     /// <summary>Closes the widget for good; any other close request (such as Alt+F4) is ignored.</summary>
@@ -209,8 +218,7 @@ public abstract class WidgetWindow : Window
             return;
         }
         AttachToDesktop();
-        Native.SetWindowPos(_hwnd, Native.HWND_BOTTOM, 0, 0, 0, 0,
-            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        LowerToDesktop();
     }
 
     internal static int BackdropUpdates;
@@ -353,18 +361,17 @@ public abstract class WidgetWindow : Window
         if (msg == Native.WM_WINDOWPOSCHANGING && !Preview)
         {
             var pos = Marshal.PtrToStructure<Native.WINDOWPOS>(lParam);
-            // Top, bottom and "top of the normal windows" all mean "just above the desktop" for a widget.
+            // Requests to go to the top, the bottom or the top of the normal windows (Windows does these when a
+            // window is shown or clicked, other apps do them too) are ignored: a widget only moves when it is
+            // put under a given window, which is what LowerToDesktop does. Changing the target here instead
+            // does not work: Windows then puts the widget on top of the normal windows.
+            // While Show desktop (Win+D) is on, the desktop is raised and takes the widgets up with it, so going
+            // up is allowed then; going to the very bottom would hide a widget behind the desktop, so never.
+            var toTop = pos.hwndInsertAfter == IntPtr.Zero || pos.hwndInsertAfter == Native.HWND_NOTOPMOST;
             if ((pos.flags & Native.SWP_NOZORDER) == 0 &&
-                (pos.hwndInsertAfter == IntPtr.Zero || pos.hwndInsertAfter == Native.HWND_BOTTOM || pos.hwndInsertAfter == Native.HWND_NOTOPMOST))
+                (pos.hwndInsertAfter == Native.HWND_BOTTOM || (toTop && !Native.IsDesktop(Native.GetForegroundWindow()))))
             {
-                // Right under the lowest app window; stay put when no app window is below the widget anyway
-                // (or none is open). Being owned by the desktop keeps the widget above it.
-                var progman = Native.FindWindow("Progman", null);
-                var lowest = progman == IntPtr.Zero ? IntPtr.Zero : Native.LowestAppWindow(progman);
-                if (lowest == IntPtr.Zero || !Native.HasAppWindowBelow(hwnd, progman))
-                    pos.flags |= Native.SWP_NOZORDER;
-                else
-                    pos.hwndInsertAfter = lowest;
+                pos.flags |= Native.SWP_NOZORDER;
                 Marshal.StructureToPtr(pos, lParam, false);
             }
         }

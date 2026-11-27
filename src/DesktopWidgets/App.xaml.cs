@@ -280,13 +280,9 @@ public partial class App : Application
         var handles = _widgets.Select(w => w.Handle).ToHashSet();
         if (Native.IsDesktop(foreground) || handles.Contains(foreground))
             return;
-        // Only move widgets that are in front of some app window.
-        var progman = Native.FindWindow("Progman", null);
+        // LowerToDesktop leaves widgets that are already under every app window where they are.
         foreach (var w in _widgets)
-        {
-            if (Native.HasAppWindowBelow(w.Handle, progman))
-                w.LowerToDesktop();
-        }
+            w.LowerToDesktop();
     }
 
     /// <summary>
