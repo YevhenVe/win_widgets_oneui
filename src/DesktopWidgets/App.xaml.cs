@@ -280,16 +280,11 @@ public partial class App : Application
         var handles = _widgets.Select(w => w.Handle).ToHashSet();
         if (Native.IsDesktop(foreground) || handles.Contains(foreground))
             return;
-        // Only move widgets that are not already under every visible app window
-        // (hidden and always-on-top windows in between don't count, see Native.DesktopSlot).
-        var onDesktop = new HashSet<IntPtr>();
-        for (var h = Native.VisibleNormalWindowAbove(Native.FindWindow("Progman", null));
-             h != IntPtr.Zero && handles.Contains(h);
-             h = Native.VisibleNormalWindowAbove(h))
-            onDesktop.Add(h);
+        // Only move widgets that are in front of some app window.
+        var progman = Native.FindWindow("Progman", null);
         foreach (var w in _widgets)
         {
-            if (!onDesktop.Contains(w.Handle))
+            if (Native.HasAppWindowBelow(w.Handle, progman))
                 w.LowerToDesktop();
         }
     }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2 — 2026-11-27
+
+### Fixed
+- Widgets could still stay on top of all windows while Bambu Studio (or another app with hidden helper windows) was open. The check that keeps them under your windows now looks at the whole list of windows at once, so hidden system windows can no longer mislead it.
+
 ## 1.0.1 — 2026-11-16
 
 ### Fixed

@@ -357,12 +357,14 @@ public abstract class WidgetWindow : Window
             if ((pos.flags & Native.SWP_NOZORDER) == 0 &&
                 (pos.hwndInsertAfter == IntPtr.Zero || pos.hwndInsertAfter == Native.HWND_BOTTOM || pos.hwndInsertAfter == Native.HWND_NOTOPMOST))
             {
+                // Right under the lowest app window; stay put when no app window is below the widget anyway
+                // (or none is open). Being owned by the desktop keeps the widget above it.
                 var progman = Native.FindWindow("Progman", null);
-                var above = progman == IntPtr.Zero ? IntPtr.Zero : Native.DesktopSlot(progman);
-                if (above == hwnd)
+                var lowest = progman == IntPtr.Zero ? IntPtr.Zero : Native.LowestAppWindow(progman);
+                if (lowest == IntPtr.Zero || !Native.HasAppWindowBelow(hwnd, progman))
                     pos.flags |= Native.SWP_NOZORDER;
                 else
-                    pos.hwndInsertAfter = above == IntPtr.Zero ? Native.HWND_BOTTOM : above;
+                    pos.hwndInsertAfter = lowest;
                 Marshal.StructureToPtr(pos, lParam, false);
             }
         }

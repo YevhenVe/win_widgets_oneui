@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 namespace DesktopWidgets;
@@ -132,37 +133,80 @@ internal static class Native
 
     public static bool IsTopmost(IntPtr hwnd) => (GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64() & WS_EX_TOPMOST) != 0;
 
-    private const uint GW_HWNDNEXT = 2;
-
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
+    private const int DWMWA_CLOAKED = 14;
+
     /// <summary>
-    /// The window to place a widget under so it sits just above the desktop: the lowest normal window above
-    /// Progman whose next window down is normal too. Some apps (Bambu Studio, for one) leave hidden
-    /// "always on top" windows right above the desktop; Windows moves a normal window placed next to one
-    /// of those to the top of all normal windows, which put the widgets over every app.
+    /// All top-level windows from the top down, in one consistent pass. Walking with GetWindow is not safe
+    /// here: hidden IME windows jump to another part of the list, so a walk up from the desktop can land
+    /// on windows near the top.
     /// </summary>
-    public static IntPtr DesktopSlot(IntPtr progman)
+    private static List<IntPtr> TopToBottom()
     {
-        for (var h = GetWindow(progman, GW_HWNDPREV); h != IntPtr.Zero; h = GetWindow(h, GW_HWNDPREV))
+        var list = new List<IntPtr>(512);
+        EnumWindows((h, _) =>
         {
-            if (IsTopmost(h))
-                continue;
-            var next = GetWindow(h, GW_HWNDNEXT);
-            if (next == progman || !IsTopmost(next))
-                return h;
-        }
-        return IntPtr.Zero;
+            list.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return list;
     }
 
-    /// <summary>The next window up that is visible and not always on top (hidden and topmost windows don't cover widgets).</summary>
-    public static IntPtr VisibleNormalWindowAbove(IntPtr window)
+    /// <summary>
+    /// A window that can cover a widget: a visible, not minimized app window on this virtual desktop.
+    /// Always-on-top and tool windows (the taskbar, the widgets themselves, hidden helper windows some
+    /// apps keep, like Bambu Studio's) don't count.
+    /// </summary>
+    private static bool IsAppWindow(IntPtr h)
     {
-        var h = GetWindow(window, GW_HWNDPREV);
-        while (h != IntPtr.Zero && (IsTopmost(h) || !IsWindowVisible(h)))
-            h = GetWindow(h, GW_HWNDPREV);
-        return h;
+        if (!IsWindowVisible(h) || IsIconic(h))
+            return false;
+        if ((GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64() & (WS_EX_TOPMOST | WS_EX_TOOLWINDOW)) != 0)
+            return false;
+        return DwmGetWindowAttribute(h, DWMWA_CLOAKED, out var cloaked, sizeof(int)) != 0 || cloaked == 0;
+    }
+
+    /// <summary>The lowest app window above the desktop: a widget placed right under it is under every app. Zero when none is open.</summary>
+    public static IntPtr LowestAppWindow(IntPtr progman)
+    {
+        var lowest = IntPtr.Zero;
+        foreach (var h in TopToBottom())
+        {
+            if (h == progman)
+                break;
+            if (IsAppWindow(h))
+                lowest = h;
+        }
+        return lowest;
+    }
+
+    /// <summary>Whether some app window sits between the window and the desktop, i.e. the window is in front of it.</summary>
+    public static bool HasAppWindowBelow(IntPtr window, IntPtr progman)
+    {
+        var below = false;
+        foreach (var h in TopToBottom())
+        {
+            if (h == progman)
+                return false;
+            if (below && IsAppWindow(h))
+                return true;
+            if (h == window)
+                below = true;
+        }
+        return false;
     }
 
     private const int GWLP_HWNDPARENT = -8;
