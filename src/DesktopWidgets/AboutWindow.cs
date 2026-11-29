@@ -13,6 +13,8 @@ namespace DesktopWidgets;
 public sealed class AboutWindow : Window
 {
     public const string RepoUrl = "https://github.com/YevhenVe/win_widgets_oneui";
+    private const string Company = "Rascal Dev Labs LLC";
+    private const string CompanyUrl = "https://rascaldevlabs.com/";
 
     private static AboutWindow? _open;
 
@@ -85,7 +87,7 @@ public sealed class AboutWindow : Window
                 Separator(),
                 Credit("Weather data by ", "Open-Meteo.com", "https://open-meteo.com/"),
                 Credit("Location by IP: ", "ipapi.co", "https://ipapi.co/", " and ", "ip-api.com", "https://ip-api.com/"),
-                Dimmed($"© {DateTime.Now.Year} YevhenVe", new Thickness(0, 12, 0, 0)),
+                Copyright(),
                 ok,
             },
         };
@@ -94,6 +96,13 @@ public sealed class AboutWindow : Window
     }
 
     private bool IsDark() => TryFindResource("Menu.Background") is SolidColorBrush { Color.R: < 128 };
+
+    private static TextBlock Copyright()
+    {
+        var block = Credit($"© {DateTime.Now.Year} ", Company, CompanyUrl);
+        block.Margin = new Thickness(0, 12, 0, 0);
+        return block;
+    }
 
     private static TextBlock Dimmed(string text, Thickness margin) => new() { Text = text, Opacity = 0.65, Margin = margin };
 

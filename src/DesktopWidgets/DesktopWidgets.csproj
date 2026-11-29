@@ -9,6 +9,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyTitle>PillsWidgets</AssemblyTitle>
     <Product>PillsWidgets</Product>
+    <Company>Rascal Dev Labs LLC</Company>
+    <Copyright>© 2026 Rascal Dev Labs LLC</Copyright>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Version>1.0.2</Version>
     <!-- Idle desktop widget: favour a small footprint over GC throughput. -->

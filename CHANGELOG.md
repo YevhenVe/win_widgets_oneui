@@ -1,6 +1,9 @@
 # Changelog
 
-## 1.0.2 — 2026-11-27
+## 1.0.2 — 2026-11-29
+
+### Changed
+- About shows Rascal Dev Labs LLC, with a link to rascaldevlabs.com.
 
 ### Fixed
 - Widgets could still stay on top of all windows while Bambu Studio (or another app with hidden helper windows) was open. The check that keeps them under your windows now looks at the whole list of windows at once, so hidden system windows can no longer mislead it.
