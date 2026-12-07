@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
 
@@ -31,6 +32,8 @@ public abstract class WidgetWindow : Window
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
     private readonly Border _frostLayer = new();
+    private WriteableBitmap? _glass; // liquid glass, redrawn in place while the size stays the same
+    private ImageBrush? _glassBrush;
     private readonly Border _pill = new();
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private IntPtr _hwnd;
@@ -230,19 +233,27 @@ public abstract class WidgetWindow : Window
         BackdropUpdates++;
 
         var luminance = 0.25;
-        var frosted = false;
+        Brush background = ClickableClear;
         if (Backdrop.Image is { } image && PillScreenRect() is { } rect)
         {
             var area = Backdrop.Map(rect);
             luminance = Backdrop.Luminance(area);
-            if (SettingsStore.Current.BlurAmount > 0)
+            var settings = SettingsStore.Current;
+            if (settings.LiquidGlass &&
+                LiquidGlass.Render(rect.Right - rect.Left, rect.Bottom - rect.Top, area, settings.Refraction / 100.0, _glass) is { } glass)
+            {
+                if (_glass != glass)
+                    (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });
+                background = _glassBrush!;
+            }
+            else if (settings.BlurAmount > 0)
             {
                 _frost.ImageSource = image;
                 _frost.Viewbox = area;
-                frosted = true;
+                background = _frost;
             }
         }
-        _frostLayer.Background = frosted ? _frost : ClickableClear;
+        _frostLayer.Background = background;
 
         _pill.Background = TintBrush();
         _pill.BorderBrush = TintBorder();

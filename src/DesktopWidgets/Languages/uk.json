@@ -12,6 +12,8 @@
     "TintNone": "Відтінок: немає",
     "TintBlack": "Відтінок: чорний {0}%",
     "TintWhite": "Відтінок: білий {0}%",
+    "LiquidGlass": "Рідке скло",
+    "Refraction": "Заломлення: {0}%",
     "TextColorHeader": "Колір тексту",
     "TextAuto": "Авто",
     "TextDark": "Темний текст",

@@ -140,6 +140,22 @@ public partial class App : Application
             w.UpdateBackdrop();
     }
 
+    public void SetLiquidGlass(bool enabled)
+    {
+        SettingsStore.Current.LiquidGlass = enabled;
+        SettingsStore.Save();
+        foreach (var w in _widgets)
+            w.UpdateBackdrop();
+    }
+
+    public void SetRefraction(int refraction)
+    {
+        SettingsStore.Current.Refraction = refraction;
+        SettingsStore.Save();
+        foreach (var w in _widgets)
+            w.UpdateBackdrop();
+    }
+
     /// <summary>Follows a switch of the Windows mode. Widget menus are recreated, as closed menus miss the change.</summary>
     private void SyncMenuTheme()
     {

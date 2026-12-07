@@ -107,6 +107,16 @@ internal static class Backdrop
         ReblurTimer.Start();
     }
 
+    /// <summary>The backdrop image's BGRA pixels, for effects that read it directly (liquid glass).</summary>
+    public static bool TryGetPixels(out byte[] pixels, out int stride, out int width, out int height)
+    {
+        pixels = _pixels;
+        stride = _stride;
+        width = Image?.PixelWidth ?? 0;
+        height = Image?.PixelHeight ?? 0;
+        return pixels.Length > 0 && width > 1 && height > 1;
+    }
+
     /// <summary>Maps a physical screen rectangle to the backdrop image's pixel space.</summary>
     public static Rect Map(Native.RECT r) => new(
         (double)(r.Left - _virtual.X) / Downscale,

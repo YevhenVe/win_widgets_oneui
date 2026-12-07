@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 — 2026-12-06
+
+### New
+- Liquid glass: the wallpaper under the widgets bends at their rounded edges like thick glass, with a light rim on top and a faint colour fringe. Turn it on in the tray menu under Background; the Refraction slider sets how strongly the edges bend.
+
 ## 1.0.2 — 2026-11-29
 
 ### Changed

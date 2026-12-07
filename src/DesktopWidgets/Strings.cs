@@ -198,6 +198,8 @@ public static class Strings
         < 0 => F("TintBlack", -percent),
         _ => F("TintWhite", percent),
     };
+    public static string LiquidGlass => S();
+    public static string Refraction(int percent) => F("Refraction", percent);
     public static string TextColorHeader => S();
     public static string TextAuto => S();
     public static string TextDark => S();
