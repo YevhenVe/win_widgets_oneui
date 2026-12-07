@@ -55,6 +55,27 @@ internal sealed class CalendarWindow : Window
     private ImageBrush? _glassBrush;
     private bool _rendered;
 
+    // Opening and closing, like an app in iOS 26: the card grows out of the clock's pill on a spring, its
+    // corners flowing from the pill's round ends to the card's radius, the glass bent along the moving edge.
+    private const double OpenSeconds = 0.55;   // the spring has settled well before this
+    private const double CloseSeconds = 0.24;
+    private const double Damping = 0.78;       // a light overshoot, about 2 %
+    private const double Stiffness = 15;       // natural frequency, rad/s
+    private readonly Grid _root = new();
+    private readonly Grid _scaled = new();
+    private readonly Grid _shape = new();
+    private readonly Canvas _anim = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly Image _animGlass = new() { Stretch = Stretch.Fill };
+    private readonly Border _animTint = new();
+    private readonly Border _animOutline = new();
+    private Rect _from, _to;                   // the pill and the card, in window units
+    private double _fromRadius, _toRadius;
+    private double _progress;                  // 0 = the pill, 1 = the card
+    private bool _animating, _dismissing;
+    private long _animStartTicks;
+    private double _animFrom;
+    private Native.RECT _animArea;             // screen pixels the animation covers (the pill and the card)
+
     public CalendarWindow(WidgetWindow anchor)
     {
         _anchor = anchor;
@@ -87,11 +108,17 @@ internal sealed class CalendarWindow : Window
         if (SettingsStore.Current.WidgetShadow)
             _frostLayer.Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 4, Opacity = 0.28, Direction = 270 };
 
-        Content = new Grid
-        {
-            LayoutTransform = new ScaleTransform(anchor.Config.Scale, anchor.Config.Scale),
-            Children = { new Grid { Margin = new Thickness(ShadowMargin), Children = { _frostLayer, _card } } },
-        };
+        _shape.Margin = new Thickness(ShadowMargin);
+        _shape.Children.Add(_frostLayer);
+        _shape.Children.Add(_card);
+        _scaled.LayoutTransform = new ScaleTransform(anchor.Config.Scale, anchor.Config.Scale);
+        _scaled.Children.Add(_shape);
+        _anim.Children.Add(_animGlass);
+        _anim.Children.Add(_animTint);
+        _anim.Children.Add(_animOutline);
+        _root.Children.Add(_scaled);
+        _root.Children.Add(_anim);
+        Content = _root;
 
         MouseWheel += (_, e) => ShowMonth(e.Delta > 0 ? -1 : 1);
         KeyDown += (_, e) =>
@@ -108,9 +135,11 @@ internal sealed class CalendarWindow : Window
         };
         Closing += (_, _) => _closing = true;
 
-        Loaded += (_, _) => UpdateLook();
+        Loaded += (_, _) => Open();
         ContentRendered += (_, _) =>
         {
+            if (_animating)
+                return; // the end of the opening does this
             UpdateLook();
             _captureTimer.Start();
         };
@@ -127,15 +156,192 @@ internal sealed class CalendarWindow : Window
         Backdrop.Changed += UpdateLook;
         Closed += (_, _) =>
         {
+            CompositionTarget.Rendering -= OnFrame;
             _captureTimer.Stop();
             Backdrop.Changed -= UpdateLook;
         };
     }
 
-    private void CloseOnce()
+    private void CloseOnce() => Dismiss();
+
+    /// <summary>Closes the calendar, folding it back into the clock first when animations are on.</summary>
+    public void Dismiss()
     {
-        if (!_closing)
+        if (_closing || _dismissing)
+            return;
+        if (!AnimationsOn || _from.IsEmpty || _anchor.PillScreenRect() is null)
+        {
             Close();
+            return;
+        }
+        _dismissing = true;
+        _captureTimer.Stop();
+        // A fresh capture of the whole area, since the card's own refreshes only cover the card.
+        if (CaptureBehind(_animArea, LiquidGlass.Reach(MaxRadiusPx) + 8) is { } behind)
+        {
+            _behind = behind;
+            _liquid.Prepare(Inflate(_animArea, 0.06), MaxRadiusPx, behind);
+        }
+        BeginAnimation(_animating ? _progress : 1);
+    }
+
+    private static bool AnimationsOn => SystemParameters.ClientAreaAnimation;
+
+    /// <summary>Opens with the animation, or just shows the card when animations are off.</summary>
+    private void Open()
+    {
+        if (!AnimationsOn || _anchor.PillScreenRect() is not { } pill || ScreenRect() is not { } card)
+        {
+            UpdateLook();
+            return;
+        }
+
+        _from = FromScreen(pill);
+        _to = _frostLayer.TransformToAncestor(_root).TransformBounds(new Rect(0, 0, _frostLayer.ActualWidth, _frostLayer.ActualHeight));
+        _fromRadius = _from.Height / 2;
+        _toRadius = CornerRadius * _to.Height / Math.Max(1, _frostLayer.ActualHeight);
+        _animArea = new Native.RECT
+        {
+            Left = Math.Min(pill.Left, card.Left),
+            Top = Math.Min(pill.Top, card.Top),
+            Right = Math.Max(pill.Right, card.Right),
+            Bottom = Math.Max(pill.Bottom, card.Bottom),
+        };
+
+        _behind = CaptureBehind(_animArea, LiquidGlass.Reach(MaxRadiusPx) + 8);
+        if (_behind is null)
+        {
+            UpdateLook();
+            return;
+        }
+        _liquid.Prepare(Inflate(_animArea, 0.06), MaxRadiusPx, _behind);
+        Foreground = WidgetWindow.UsesDarkText(Luminance(_behind, card)) ? WidgetWindow.DarkText : WidgetWindow.LightText;
+        Render();
+        _rendered = true;
+        BeginAnimation(0);
+    }
+
+    /// <summary>Screen pixels per window unit.</summary>
+    private double PixelsPerUnit => VisualTreeHelper.GetDpi(this).DpiScaleX;
+
+    /// <summary>The larger corner radius of the two shapes, in screen pixels (how far the glass can bend).</summary>
+    private double MaxRadiusPx => Math.Max(_fromRadius, _toRadius) * PixelsPerUnit;
+
+    private Rect FromScreen(Native.RECT r)
+    {
+        var a = _root.PointFromScreen(new Point(r.Left, r.Top));
+        var b = _root.PointFromScreen(new Point(r.Right, r.Bottom));
+        return new Rect(a, b);
+    }
+
+    private static Native.RECT Inflate(Native.RECT r, double share)
+    {
+        var dx = (int)Math.Ceiling((r.Right - r.Left) * share);
+        var dy = (int)Math.Ceiling((r.Bottom - r.Top) * share);
+        return new Native.RECT { Left = r.Left - dx, Top = r.Top - dy, Right = r.Right + dx, Bottom = r.Bottom + dy };
+    }
+
+    /// <summary>Switches to the animation layers and starts from <paramref name="from"/> (0 = pill, 1 = card).</summary>
+    private void BeginAnimation(double from)
+    {
+        _animating = true;
+        _animFrom = from;
+        _animStartTicks = DateTime.UtcNow.Ticks;
+        _frostLayer.Visibility = Visibility.Hidden;
+        _card.Background = Brushes.Transparent;
+        _card.BorderBrush = Brushes.Transparent;
+        _animTint.Background = WidgetWindow.TintBrush();
+        _animOutline.BorderBrush = WidgetWindow.TintBorder();
+        _animOutline.BorderThickness = new Thickness(_to.Height / Math.Max(1, _frostLayer.ActualHeight));
+        _anim.Visibility = Visibility.Visible;
+        ApplyFrame(from);
+        CompositionTarget.Rendering -= OnFrame;
+        CompositionTarget.Rendering += OnFrame;
+    }
+
+    private void OnFrame(object? sender, EventArgs e)
+    {
+        var t = (DateTime.UtcNow.Ticks - _animStartTicks) / (double)TimeSpan.TicksPerSecond;
+        if (_dismissing)
+        {
+            var k = Math.Min(1, t / CloseSeconds);
+            var eased = k < 0.5 ? 4 * k * k * k : 1 - Math.Pow(-2 * k + 2, 3) / 2; // ease in-out
+            ApplyFrame(_animFrom * (1 - eased));
+            if (k >= 1)
+            {
+                CompositionTarget.Rendering -= OnFrame;
+                Close();
+            }
+            return;
+        }
+
+        if (t >= OpenSeconds)
+        {
+            CompositionTarget.Rendering -= OnFrame;
+            ApplyFrame(1);
+            EndOpening();
+            return;
+        }
+        ApplyFrame(_animFrom + (1 - _animFrom) * Spring(t));
+    }
+
+    /// <summary>A damped spring from 0 to 1 that overshoots slightly and settles.</summary>
+    private static double Spring(double t)
+    {
+        var w = Stiffness;
+        var wd = w * Math.Sqrt(1 - Damping * Damping);
+        return 1 - Math.Exp(-Damping * w * t) * (Math.Cos(wd * t) + Damping * w / wd * Math.Sin(wd * t));
+    }
+
+    /// <summary>Lays out one frame: the glass, tint and outline in the in-between shape, the month clipped to it.</summary>
+    private void ApplyFrame(double p)
+    {
+        _progress = p;
+        var rect = new Rect(
+            _from.X + (_to.X - _from.X) * p,
+            _from.Y + (_to.Y - _from.Y) * p,
+            Math.Max(1, _from.Width + (_to.Width - _from.Width) * p),
+            Math.Max(1, _from.Height + (_to.Height - _from.Height) * p));
+        var radius = Math.Min(_fromRadius + (_toRadius - _fromRadius) * Math.Clamp(p, 0, 1), Math.Min(rect.Width, rect.Height) / 2);
+
+        foreach (FrameworkElement layer in new FrameworkElement[] { _animGlass, _animTint, _animOutline })
+        {
+            Canvas.SetLeft(layer, rect.X);
+            Canvas.SetTop(layer, rect.Y);
+            layer.Width = rect.Width;
+            layer.Height = rect.Height;
+        }
+        _animTint.CornerRadius = new System.Windows.CornerRadius(radius);
+        _animOutline.CornerRadius = new System.Windows.CornerRadius(radius);
+
+        // The glass for this exact shape; at half resolution while it moves, which the eye can't tell.
+        var a = _root.PointToScreen(rect.TopLeft);
+        var b = _root.PointToScreen(rect.BottomRight);
+        var px = new Native.RECT { Left = (int)Math.Round(a.X), Top = (int)Math.Round(a.Y), Right = (int)Math.Round(b.X), Bottom = (int)Math.Round(b.Y) };
+        var settings = SettingsStore.Current;
+        var refraction = settings.LiquidGlass ? settings.Refraction / 100.0 : 0;
+        if (_behind is not null)
+            _animGlass.Source = _liquid.Render(px, refraction, radius * PixelsPerUnit, _behind, step: 2);
+
+        // The month shows through the shape and fades in over the second half.
+        var local = _root.TransformToVisual(_shape).TransformBounds(rect);
+        var scale = local.Height / rect.Height;
+        _shape.Clip = new RectangleGeometry(local, radius * scale, radius * scale);
+        if (_card.Child is UIElement month)
+            month.Opacity = Math.Clamp((p - 0.4) / 0.5, 0, 1);
+    }
+
+    /// <summary>The card has arrived: back to the normal layers and live captures.</summary>
+    private void EndOpening()
+    {
+        _animating = false;
+        _anim.Visibility = Visibility.Collapsed;
+        _shape.Clip = null;
+        if (_card.Child is UIElement month)
+            month.Opacity = 1;
+        _frostLayer.Visibility = Visibility.Visible;
+        UpdateLook();
+        _captureTimer.Start();
     }
 
     /// <summary>Opens centred below the clock, or above it when there is no room, inside the monitor's work area.</summary>
@@ -163,6 +369,14 @@ internal sealed class CalendarWindow : Window
         if (y + height - margin > work.Bottom)
             y = pill.Top - gap + margin - height;
         y = Math.Max(work.Top - margin, y);
+
+        // The window also covers the clock, so the opening can start from it; that part stays transparent,
+        // and clicks go through it to the clock.
+        int extendLeft = Math.Max(0, x - pill.Left), extendTop = Math.Max(0, y - pill.Top);
+        int extendRight = Math.Max(0, pill.Right - (x + width)), extendBottom = Math.Max(0, pill.Bottom - (y + height));
+        _scaled.Margin = new Thickness(extendLeft / dpi, extendTop / dpi, extendRight / dpi, extendBottom / dpi);
+        x -= extendLeft;
+        y -= extendTop;
         Native.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
     }
 
@@ -208,6 +422,8 @@ internal sealed class CalendarWindow : Window
     /// </summary>
     private void UpdateLook()
     {
+        if (_animating)
+            return; // the animation draws its own layers
         _card.BorderBrush = WidgetWindow.TintBorder();
 
         if (ScreenRect() is { } glassRect &&

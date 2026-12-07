@@ -62,7 +62,7 @@ public sealed class ClockWidget : WidgetWindow
     {
         if (_calendar is not null)
         {
-            _calendar.Close();
+            _calendar.Dismiss();
             return;
         }
         _calendar = new CalendarWindow(this);

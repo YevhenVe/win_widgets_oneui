@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 — 2026-12-07
+
+### New
+- The calendar opens like an app in iOS 26: it grows out of the clock on a spring, its corners flowing from the clock's round ends to the card's, with the glass bending along the moving edge, and folds back into the clock when it closes. With Windows animations turned off it opens at once, as before.
+
 ## 1.1.1 — 2026-12-06
 
 ### Fixed

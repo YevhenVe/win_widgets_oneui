@@ -29,17 +29,32 @@ internal sealed class LiquidGlass
     /// <summary>What the glass shows: BGRA pixels whose top left is at (OriginX, OriginY) on screen. A new Version drops the cached blur.</summary>
     public sealed record Source(byte[] Pixels, int Width, int Height, int OriginX, int OriginY, int Version);
 
-    /// <summary>
-    /// Draws the glass for a rounded rectangle at <paramref name="rect"/> (physical screen pixels) with the given
-    /// corner radius (a pill when null). Shows <paramref name="source"/>, or the full-resolution wallpaper.
-    /// Returns null when there is nothing to show.
-    /// </summary>
     /// <summary>How far outside the shape the bent and blurred samples reach, for a corner radius in pixels.</summary>
     public static int Reach(double radius) => (int)Math.Ceiling(radius * MaxBend * (1 + Fringe)) + (int)Math.Round(Backdrop.FullBlurRadius) + 2;
 
-    public WriteableBitmap? Render(Native.RECT rect, double refraction, double? cornerRadius = null, Source? source = null)
+    /// <summary>
+    /// Blurs the source once for everything inside <paramref name="area"/> (screen pixels), so an animation that
+    /// moves and resizes the shape within it does not blur again on every frame.
+    /// </summary>
+    public void Prepare(Native.RECT area, double maxCornerRadius, Source source)
+    {
+        var reach = Reach(maxCornerRadius);
+        var blur = (int)Math.Round(Backdrop.FullBlurRadius);
+        Crop(source.Pixels, source.Width, source.Height,
+            new Int32Rect(area.Left - source.OriginX - reach, area.Top - source.OriginY - reach,
+                area.Right - area.Left + reach * 2, area.Bottom - area.Top + reach * 2), blur, source.Version);
+    }
+
+    /// <summary>
+    /// Draws the glass for a rounded rectangle at <paramref name="rect"/> (physical screen pixels) with the given
+    /// corner radius (a pill when null). Shows <paramref name="source"/>, or the full-resolution wallpaper.
+    /// With <paramref name="step"/> 2 the bitmap is drawn at half resolution (for frames of an animation) and is
+    /// meant to be stretched to the shape's size. Returns null when there is nothing to show.
+    /// </summary>
+    public WriteableBitmap? Render(Native.RECT rect, double refraction, double? cornerRadius = null, Source? source = null, int step = 1)
     {
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        step = Math.Max(1, step);
         // Slack only pays off for the wallpaper, which stays the same while the widget moves.
         var slack = source is null ? Slack : 0;
         if (source is null && Backdrop.TryGetFullPixels(out var wall, out var wallW, out var wallH, out var wallX, out var wallY))
@@ -61,20 +76,25 @@ internal sealed class LiquidGlass
         if (_cropVersion != source.Version || _cropBlur != blur || !Contains(_cropRect, need))
             Crop(full, fullW, fullH, Inflate(need, slack), blur, source.Version);
 
-        if (_bitmap is null || _bitmap.PixelWidth != width || _bitmap.PixelHeight != height)
-            _bitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null);
+        // Output size: every step-th screen pixel.
+        int outW = (width + step - 1) / step, outH = (height + step - 1) / step;
+        if (_bitmap is null || _bitmap.PixelWidth != outW || _bitmap.PixelHeight != outH)
+            _bitmap = new WriteableBitmap(outW, outH, 96, 96, PixelFormats.Pbgra32, null);
 
-        var stride = width * 4;
-        var dst = new byte[stride * height];
-        // Pill pixel (x, y) is crop pixel (x + dx, y + dy).
+        var stride = outW * 4;
+        var dst = new byte[stride * outH];
+        // Shape pixel (x, y) is crop pixel (x + dx, y + dy).
         double dx = rect.Left - originX - _cropRect.X, dy = rect.Top - originY - _cropRect.Y;
         int cw = _cropRect.Width, ch = _cropRect.Height, cs = cw * 4;
+        var edge = 0.5 * step; // anti-aliasing width in screen pixels
 
-        for (var y = 0; y < height; y++)
-        for (var x = 0; x < width; x++)
+        for (var outY = 0; outY < outH; outY++)
+        for (var outX = 0; outX < outW; outX++)
         {
+            // The centre of this output pixel, in screen pixels from the shape's top left.
+            double fx = (outX + 0.5) * step, fy = (outY + 0.5) * step;
             // Signed distance to the rounded rectangle (negative inside) and the outward normal.
-            double px = x + 0.5 - hw, py = y + 0.5 - hh;
+            double px = fx - hw, py = fy - hh;
             double qx = Math.Abs(px) - (hw - radius), qy = Math.Abs(py) - (hh - radius);
             double dist, nx, ny;
             if (qx > 0 && qy > 0)
@@ -95,14 +115,14 @@ internal sealed class LiquidGlass
                 (nx, ny) = (0, Math.Sign(py));
             }
 
-            var coverage = Math.Clamp(0.5 - dist, 0, 1); // anti-aliased edge
+            var coverage = Math.Clamp((edge - dist) / (edge * 2), 0, 1); // anti-aliased edge
             if (coverage <= 0)
                 continue;
 
             // 1 at the rim, 0 deeper than the band.
             var t = Math.Clamp(1 + dist / band, 0, 1);
             var offset = bend * Math.Pow(t, 2.2);
-            double sx = x + 0.5 + dx, sy = y + 0.5 + dy;
+            double sx = fx + dx, sy = fy + dy;
 
             double r, g, b;
             if (offset < 0.01)
@@ -117,14 +137,14 @@ internal sealed class LiquidGlass
                 b = Sample(_crop, cs, cw, ch, sx + ox * (1 - Fringe), sy + oy * (1 - Fringe)).B;
             }
 
-            var i = y * stride + x * 4;
+            var i = outY * stride + outX * 4;
             dst[i] = (byte)Math.Clamp(b * coverage, 0, 255);
             dst[i + 1] = (byte)Math.Clamp(g * coverage, 0, 255);
             dst[i + 2] = (byte)Math.Clamp(r * coverage, 0, 255);
             dst[i + 3] = (byte)Math.Round(coverage * 255);
         }
 
-        _bitmap.WritePixels(new Int32Rect(0, 0, width, height), dst, stride, 0);
+        _bitmap.WritePixels(new Int32Rect(0, 0, outW, outH), dst, stride, 0);
         return _bitmap;
     }
 
