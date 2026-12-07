@@ -117,11 +117,11 @@ public static class Updater
             return;
         }
         var shown = release.Version.ToString(3);
-        if (SettingsStore.Current.NotifiedUpdate != shown)
+        if (SettingsStore.Current.NotifiedUpdate != shown || Feed is not null)
         {
             SettingsStore.Current.NotifiedUpdate = shown;
             SettingsStore.Save();
-            App.Instance.Tray?.Notify(Strings.UpdateAvailableTitle(shown), Strings.UpdateAvailableText);
+            UpdateNotice.ShowFor(shown);
         }
     }
 

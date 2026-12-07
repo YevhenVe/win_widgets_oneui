@@ -222,7 +222,9 @@ public static class Strings
 
     // Updates
     public static string UpdateAvailableTitle(string version) => F("UpdateAvailableTitle", version);
-    public static string UpdateAvailableText => S();
+    public static string UpdateNoticeText => S();
+    public static string UpdateInstall => S();
+    public static string UpdateLater => S();
     public static string UpToDate(string version) => F("UpToDate", version);
     public static string UpdateCheckError(string error) => F("UpdateCheckError", error);
     public static string UpdateError(string error) => F("UpdateError", error);

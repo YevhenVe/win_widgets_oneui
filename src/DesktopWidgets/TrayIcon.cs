@@ -20,7 +20,6 @@ public sealed class TrayIcon : IDisposable
     private const int CallbackMessage = 0x8000 + 1; // WM_APP + 1
     private const int WM_LBUTTONUP = 0x0202;
     private const int WM_RBUTTONUP = 0x0205;
-    private const int NIN_BALLOONUSERCLICK = 0x0405;
 
     private readonly HwndSource _window;
     private readonly IntPtr _hIcon;
@@ -49,11 +48,7 @@ public sealed class TrayIcon : IDisposable
             ShowMenu();
             handled = true;
         }
-        else if (msg == CallbackMessage && (int)lParam == NIN_BALLOONUSERCLICK)
-        {
-            _ = Updater.InstallAsync();
-            handled = true;
-        }
+
         else if (msg == _taskbarCreated)
         {
             Add(); // Explorer restarted
@@ -226,18 +221,6 @@ public sealed class TrayIcon : IDisposable
         Shell_NotifyIcon(NIM_ADD, ref data);
     }
 
-    /// <summary>A notification from the icon (a toast on Windows 11); clicking it installs the update.</summary>
-    public void Notify(string title, string text)
-    {
-        var data = NewData();
-        data.uFlags = NIF_INFO;
-        data.szInfoTitle = title;
-        data.szInfo = text;
-        data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
-        data.hBalloonIcon = _hIcon;
-        Shell_NotifyIcon(NIM_MODIFY, ref data);
-    }
-
     /// <summary>The icon's tooltip: the app name, or a status such as a running download.</summary>
     public void SetTip(string? status)
     {
@@ -271,8 +254,7 @@ public sealed class TrayIcon : IDisposable
     }
 
     private const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2;
-    private const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_INFO = 0x10;
-    private const uint NIIF_USER = 0x4, NIIF_LARGE_ICON = 0x20;
+    private const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NOTIFYICONDATA
