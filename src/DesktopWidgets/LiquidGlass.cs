@@ -17,7 +17,6 @@ namespace DesktopWidgets;
 /// </summary>
 internal sealed class LiquidGlass
 {
-    private const double BandShare = 0.5;   // width of the bending band, as a share of the pill height
     private const double MaxBend = 1.15;    // displacement at the rim at 100 % refraction, as a share of the band
     private const double Fringe = 0.1;      // red is bent this much more, blue this much less
     private const int Slack = 160;          // extra crop around the widget so small moves reuse the blur
@@ -29,33 +28,46 @@ internal sealed class LiquidGlass
     private int _cropBlur = -1;
     private WriteableBitmap? _bitmap;
 
+    /// <summary>What the glass shows: BGRA pixels whose top left is at (OriginX, OriginY) on screen. A new Version drops the cached blur.</summary>
+    public sealed record Source(byte[] Pixels, int Width, int Height, int OriginX, int OriginY, int Version);
+
     /// <summary>
-    /// Draws the glass for a pill at <paramref name="rect"/> (physical screen pixels).
-    /// Returns null when the full-resolution wallpaper is not available.
+    /// Draws the glass for a rounded rectangle at <paramref name="rect"/> (physical screen pixels) with the given
+    /// corner radius (a pill when null). Shows <paramref name="source"/>, or the full-resolution wallpaper.
+    /// Returns null when there is nothing to show.
     /// </summary>
-    public WriteableBitmap? Render(Native.RECT rect, double refraction)
+    /// <summary>How far outside the shape the bent and blurred samples reach, for a corner radius in pixels.</summary>
+    public static int Reach(double radius) => (int)Math.Ceiling(radius * MaxBend * (1 + Fringe)) + (int)Math.Round(Backdrop.FullBlurRadius) + 2;
+
+    public WriteableBitmap? Render(Native.RECT rect, double refraction, double? cornerRadius = null, Source? source = null)
     {
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
-        if (width < 2 || height < 2 || !Backdrop.TryGetFullPixels(out var full, out var fullW, out var fullH, out var originX, out var originY))
+        // Slack only pays off for the wallpaper, which stays the same while the widget moves.
+        var slack = source is null ? Slack : 0;
+        if (source is null && Backdrop.TryGetFullPixels(out var wall, out var wallW, out var wallH, out var wallX, out var wallY))
+            source = new Source(wall, wallW, wallH, wallX, wallY, Backdrop.FullVersion);
+        if (width < 2 || height < 2 || source is null)
             return null;
+        var (full, fullW, fullH, originX, originY) = (source.Pixels, source.Width, source.Height, source.OriginX, source.OriginY);
 
-        var band = Math.Max(1, height * BandShare);
+        double hw = width / 2.0, hh = height / 2.0;
+        var radius = Math.Clamp(cornerRadius ?? Math.Min(hw, hh), 0, Math.Min(hw, hh));
+        // The bending band follows the rounded corners: on a pill it reaches half the height.
+        var band = Math.Max(1, radius);
         var bend = Math.Clamp(refraction, 0, 1) * band * MaxBend;
         var blur = (int)Math.Round(Backdrop.FullBlurRadius);
 
         // The pill in wallpaper pixels, and how far outside it the bent and blurred samples can reach.
         var reach = (int)Math.Ceiling(bend * (1 + Fringe)) + blur + 2;
         var need = new Int32Rect(rect.Left - originX - reach, rect.Top - originY - reach, width + reach * 2, height + reach * 2);
-        if (_cropVersion != Backdrop.FullVersion || _cropBlur != blur || !Contains(_cropRect, need))
-            Crop(full, fullW, fullH, Inflate(need, Slack), blur);
+        if (_cropVersion != source.Version || _cropBlur != blur || !Contains(_cropRect, need))
+            Crop(full, fullW, fullH, Inflate(need, slack), blur, source.Version);
 
         if (_bitmap is null || _bitmap.PixelWidth != width || _bitmap.PixelHeight != height)
             _bitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null);
 
         var stride = width * 4;
         var dst = new byte[stride * height];
-        double hw = width / 2.0, hh = height / 2.0;
-        var radius = Math.Min(hw, hh);
         // Pill pixel (x, y) is crop pixel (x + dx, y + dy).
         double dx = rect.Left - originX - _cropRect.X, dy = rect.Top - originY - _cropRect.Y;
         int cw = _cropRect.Width, ch = _cropRect.Height, cs = cw * 4;
@@ -128,7 +140,7 @@ internal sealed class LiquidGlass
     }
 
     /// <summary>Copies a part of the wallpaper (edges extended past its borders) and blurs it.</summary>
-    private void Crop(byte[] full, int fullW, int fullH, Int32Rect rect, int blur)
+    private void Crop(byte[] full, int fullW, int fullH, Int32Rect rect, int blur, int version)
     {
         int w = rect.Width, h = rect.Height, stride = w * 4;
         var crop = new byte[stride * h];
@@ -143,7 +155,7 @@ internal sealed class LiquidGlass
         }
         if (blur > 0)
             BoxBlur(crop, w, h, blur);
-        (_crop, _cropRect, _cropVersion, _cropBlur) = (crop, rect, Backdrop.FullVersion, blur);
+        (_crop, _cropRect, _cropVersion, _cropBlur) = (crop, rect, version, blur);
     }
 
     /// <summary>Three box blur passes each way, close to a Gaussian of the given radius.</summary>

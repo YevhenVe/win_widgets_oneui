@@ -228,6 +228,90 @@ internal static class Native
         ex = (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex));
     }
+
+    // Screen capture (calendar glass): what is on screen under a window, without the window itself.
+
+    private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
+    private const int SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int width, int height);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool BitBlt(IntPtr dest, int x, int y, int width, int height, IntPtr src, int srcX, int srcY, int rop);
+
+    [DllImport("gdi32.dll")]
+    private static extern int GetDIBits(IntPtr hdc, IntPtr bitmap, uint start, uint lines, byte[] bits, ref BITMAPINFOHEADER info, uint usage);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAPINFOHEADER
+    {
+        public int biSize, biWidth, biHeight;
+        public short biPlanes, biBitCount;
+        public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    /// <summary>The whole desktop across all monitors, in physical pixels.</summary>
+    public static RECT VirtualScreen()
+    {
+        int x = GetSystemMetrics(76), y = GetSystemMetrics(77); // SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN
+        return new RECT { Left = x, Top = y, Right = x + GetSystemMetrics(78), Bottom = y + GetSystemMetrics(79) };
+    }
+
+    /// <summary>Leaves the window out of screen captures, so a capture shows what is behind it.</summary>
+    public static void ExcludeFromCapture(IntPtr hwnd) => SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+
+    /// <summary>What is on screen inside the rectangle (physical pixels), as top-down BGRA; null if it failed.</summary>
+    public static byte[]? CaptureScreen(RECT r)
+    {
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        if (w <= 0 || h <= 0)
+            return null;
+        var screen = GetDC(IntPtr.Zero);
+        var memory = CreateCompatibleDC(screen);
+        var bitmap = CreateCompatibleBitmap(screen, w, h);
+        var old = SelectObject(memory, bitmap);
+        try
+        {
+            if (!BitBlt(memory, 0, 0, w, h, screen, r.Left, r.Top, SRCCOPY | CAPTUREBLT))
+                return null;
+            var info = new BITMAPINFOHEADER { biSize = Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+            var pixels = new byte[w * h * 4];
+            SelectObject(memory, old);
+            return GetDIBits(memory, bitmap, 0, (uint)h, pixels, ref info, 0) == h ? pixels : null;
+        }
+        finally
+        {
+            SelectObject(memory, old);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
 }
 
 /// <summary>Shell API that knows each monitor's wallpaper and how it is fitted.</summary>
@@ -268,4 +352,5 @@ internal enum WallpaperPosition
     Fit = 3,
     Fill = 4,
     Span = 5,
+
 }

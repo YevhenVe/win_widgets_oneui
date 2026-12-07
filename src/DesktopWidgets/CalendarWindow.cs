@@ -7,6 +7,8 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using System.Windows.Shapes;
 
 namespace DesktopWidgets;
@@ -18,13 +20,14 @@ internal sealed class CalendarWindow : Window
     private const double CellHeight = 36;
     private const double ShadowMargin = 22; // transparent room around the card for its drop shadow
     private const double Gap = 10;          // between the clock and the card
+    private const double CornerRadius = 28;
 
     private readonly WidgetWindow _anchor;
     private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
-    private readonly Border _frostLayer = new() { CornerRadius = new CornerRadius(28) };
+    private readonly Border _frostLayer = new() { CornerRadius = new System.Windows.CornerRadius(CornerRadius) };
     private readonly Border _card = new()
     {
-        CornerRadius = new CornerRadius(28),
+        CornerRadius = new System.Windows.CornerRadius(CornerRadius),
         BorderThickness = new Thickness(1),
         Padding = new Thickness(18, 14, 18, 18),
     };
@@ -41,6 +44,16 @@ internal sealed class CalendarWindow : Window
     private DateTime _month = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     private bool _closing;
     private bool _wasActive;
+
+    // The card floats over other windows, so its glass shows a capture of the screen behind it (the card
+    // itself is left out of captures), refreshed while it is open so moving windows show through.
+    private readonly LiquidGlass _liquid = new();
+    private readonly DispatcherTimer _captureTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private LiquidGlass.Source? _behind;
+    private int _captureVersion;
+    private WriteableBitmap? _glass;
+    private ImageBrush? _glassBrush;
+    private bool _rendered;
 
     public CalendarWindow(WidgetWindow anchor)
     {
@@ -96,10 +109,27 @@ internal sealed class CalendarWindow : Window
         Closing += (_, _) => _closing = true;
 
         Loaded += (_, _) => UpdateLook();
-        ContentRendered += (_, _) => UpdateLook();
-        LocationChanged += (_, _) => UpdateLook();
+        ContentRendered += (_, _) =>
+        {
+            UpdateLook();
+            _captureTimer.Start();
+        };
+        LocationChanged += (_, _) =>
+        {
+            _behind = null; // captured for the old place
+            UpdateLook();
+        };
+        _captureTimer.Tick += (_, _) =>
+        {
+            _behind = null;
+            UpdateLook();
+        };
         Backdrop.Changed += UpdateLook;
-        Closed += (_, _) => Backdrop.Changed -= UpdateLook;
+        Closed += (_, _) =>
+        {
+            _captureTimer.Stop();
+            Backdrop.Changed -= UpdateLook;
+        };
     }
 
     private void CloseOnce()
@@ -114,6 +144,7 @@ internal sealed class CalendarWindow : Window
         base.OnSourceInitialized(e);
         var hwnd = new WindowInteropHelper(this).Handle;
         Native.SetToolWindow(hwnd);
+        Native.ExcludeFromCapture(hwnd); // so a screen capture shows what is behind the card
         if (_anchor.PillScreenRect() is not { } pill)
             return;
 
@@ -171,10 +202,37 @@ internal sealed class CalendarWindow : Window
         Render();
     }
 
-    /// <summary>Same layers as a widget: frosted wallpaper, the tint and the thin border.</summary>
+    /// <summary>
+    /// Same layers as a widget: glass, the tint and the thin border. The glass is the screen behind the card,
+    /// blurred, and bent at the rounded corners when liquid glass is on.
+    /// </summary>
     private void UpdateLook()
     {
         _card.BorderBrush = WidgetWindow.TintBorder();
+
+        if (ScreenRect() is { } glassRect &&
+            CornerRadius * (glassRect.Bottom - glassRect.Top) / Math.Max(1, _frostLayer.ActualHeight) is var radius &&
+            (_behind ??= CaptureBehind(glassRect, LiquidGlass.Reach(radius) + 4)) is { } behind)
+        {
+            var settings = SettingsStore.Current;
+            var refraction = settings.LiquidGlass ? settings.Refraction / 100.0 : 0;
+            if (_liquid.Render(glassRect, refraction, radius, behind) is { } glass)
+            {
+                if (_glass != glass)
+                    (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });
+                _frostLayer.Background = _glassBrush;
+                _card.Background = WidgetWindow.TintBrush();
+                var text = WidgetWindow.UsesDarkText(Luminance(behind, glassRect)) ? WidgetWindow.DarkText : WidgetWindow.LightText;
+                // The month only needs drawing again when the text colour changes (the capture refreshes often).
+                if (!_rendered || !ReferenceEquals(Foreground, text))
+                {
+                    Foreground = text;
+                    Render();
+                    _rendered = true;
+                }
+                return;
+            }
+        }
 
         if (SettingsStore.Current.BlurAmount > 0 && Backdrop.Image is { } image && ScreenRect() is { } rect)
         {
@@ -193,6 +251,38 @@ internal sealed class CalendarWindow : Window
             Foreground = (Brush)FindResource("Menu.Text");
         }
         Render();
+        _rendered = true;
+    }
+
+    /// <summary>The screen around the card, without the card itself (it is left out of captures).</summary>
+    private LiquidGlass.Source? CaptureBehind(Native.RECT card, int margin)
+    {
+        var screen = Native.VirtualScreen();
+        var area = new Native.RECT
+        {
+            Left = Math.Max(screen.Left, card.Left - margin),
+            Top = Math.Max(screen.Top, card.Top - margin),
+            Right = Math.Min(screen.Right, card.Right + margin),
+            Bottom = Math.Min(screen.Bottom, card.Bottom + margin),
+        };
+        return Native.CaptureScreen(area) is { } pixels
+            ? new LiquidGlass.Source(pixels, area.Right - area.Left, area.Bottom - area.Top, area.Left, area.Top, ++_captureVersion)
+            : null;
+    }
+
+    /// <summary>Average relative luminance (0..1) of the capture under the card, for the text colour.</summary>
+    private static double Luminance(LiquidGlass.Source s, Native.RECT card)
+    {
+        double sum = 0;
+        var count = 0;
+        for (var y = Math.Max(card.Top, s.OriginY); y < Math.Min(card.Bottom, s.OriginY + s.Height); y += 4)
+        for (var x = Math.Max(card.Left, s.OriginX); x < Math.Min(card.Right, s.OriginX + s.Width); x += 4)
+        {
+            var i = ((y - s.OriginY) * s.Width + (x - s.OriginX)) * 4; // BGRA
+            sum += (0.0722 * s.Pixels[i] + 0.7152 * s.Pixels[i + 1] + 0.2126 * s.Pixels[i + 2]) / 255;
+            count++;
+        }
+        return count == 0 ? 0.5 : sum / count;
     }
 
     private Native.RECT? ScreenRect()
