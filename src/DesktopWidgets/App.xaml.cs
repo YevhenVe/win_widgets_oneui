@@ -16,6 +16,9 @@ public partial class App : Application
     private readonly List<WidgetWindow> _widgets = new();
     private Mutex? _singleInstance;
     private TrayIcon? _tray;
+
+    /// <summary>The notification area icon, for update notices.</summary>
+    internal TrayIcon? Tray => _tray;
     private bool _darkMenus;
     private Native.WinEventProc? _foregroundChanged; // kept alive: Windows calls it
     private IntPtr _foregroundHook;
@@ -25,6 +28,9 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         _singleInstance = new Mutex(true, "DesktopWidgets.SingleInstance", out var isFirst);
+        // Started by an update: the old copy is closing, wait for it.
+        if (!isFirst && e.Args.Contains("--updated"))
+            isFirst = WaitForOldCopy(_singleInstance);
         if (!isFirst)
         {
             Shutdown();
@@ -57,6 +63,8 @@ public partial class App : Application
             Open(config);
 
         _tray = new TrayIcon();
+        Updater.Feed = e.Args.FirstOrDefault(a => a.StartsWith("--update-feed=", StringComparison.Ordinal))?["--update-feed=".Length..];
+        Updater.Start();
 
         // Win+D raises the desktop, and the widgets with it as it owns them; when another window comes
         // to the front again the desktop drops back, so put the widgets back just above it each time.
@@ -81,6 +89,18 @@ public partial class App : Application
                     $"gc0={GC.CollectionCount(0)} gc2={GC.CollectionCount(2)} backdropUpdates={WidgetWindow.BackdropUpdates} cpu={p.TotalProcessorTime.TotalSeconds:N2}s");
             };
             diag.Start();
+        }
+    }
+
+    private static bool WaitForOldCopy(Mutex mutex)
+    {
+        try
+        {
+            return mutex.WaitOne(TimeSpan.FromSeconds(20));
+        }
+        catch (AbandonedMutexException)
+        {
+            return true; // the old copy ended without releasing it: ours now
         }
     }
 

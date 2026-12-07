@@ -43,6 +43,18 @@
     "NoData": "No data",
     "Updated": "Updated {0}",
     "UpdateFailed": "Update failed: {0}",
-    "CityNotFound": "City \"{0}\" not found"
+    "CityNotFound": "City \"{0}\" not found",
+    "UpdatesMenu": "Updates",
+    "CheckForUpdates": "Check for updates…",
+    "CheckAutomatically": "Check automatically",
+    "UpdateTo": "Update to {0}",
+    "UpdateAvailableTitle": "PillsWidgets {0} is available",
+    "UpdateAvailableText": "Click here or use the tray menu to install it.",
+    "UpToDate": "You have the latest version ({0}).",
+    "UpdateCheckError": "Couldn't check for updates: {0}",
+    "UpdateError": "Couldn't install the update: {0}",
+    "UpdateNoAccess": "PillsWidgets can't write to {0}, so it can't update itself there. The releases page will open; download the new version from it.",
+    "UpdateDownloading": "downloading {0}…",
+    "InstallUpdatePrompt": "Install PillsWidgets {0}? The widgets close and start again in a few seconds; settings stay.\n\nWhat's new:\n{1}"
   }
 }

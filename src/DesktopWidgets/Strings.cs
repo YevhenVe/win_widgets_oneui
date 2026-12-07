@@ -164,19 +164,19 @@ public static class Strings
         return Load(Fallback)?.Text.TryGetValue(key, out var english) == true ? english : key;
     }
 
-    /// <summary>A string with {0} filled in; a translation with a broken placeholder falls back to English.</summary>
-    private static string F(string key, object value)
+    /// <summary>A string with {0}, {1}… filled in; a translation with a broken placeholder falls back to English.</summary>
+    private static string F(string key, params object[] values)
     {
         try
         {
-            return string.Format(Culture, S(key), value);
+            return string.Format(Culture, S(key), values);
         }
         catch (FormatException)
         {
             var english = Load(Fallback)?.Text.GetValueOrDefault(key) ?? key;
             try
             {
-                return string.Format(Culture, english, value);
+                return string.Format(Culture, english, values);
             }
             catch (FormatException)
             {
@@ -215,6 +215,20 @@ public static class Strings
     public static string AutostartRegistry => S();
     public static string AutostartTask => S();
     public static string Exit => S();
+    public static string UpdatesMenu => S();
+    public static string CheckForUpdates => S();
+    public static string CheckAutomatically => S();
+    public static string UpdateTo(string version) => F("UpdateTo", version);
+
+    // Updates
+    public static string UpdateAvailableTitle(string version) => F("UpdateAvailableTitle", version);
+    public static string UpdateAvailableText => S();
+    public static string UpToDate(string version) => F("UpToDate", version);
+    public static string UpdateCheckError(string error) => F("UpdateCheckError", error);
+    public static string UpdateError(string error) => F("UpdateError", error);
+    public static string UpdateNoAccess(string folder) => F("UpdateNoAccess", folder);
+    public static string UpdateDownloading(string version) => F("UpdateDownloading", version);
+    public static string InstallUpdatePrompt(string version, string notes) => F("InstallUpdatePrompt", version, notes);
 
     // Widget menu
     public static string RefreshWeather => S();

@@ -20,6 +20,7 @@ public sealed class TrayIcon : IDisposable
     private const int CallbackMessage = 0x8000 + 1; // WM_APP + 1
     private const int WM_LBUTTONUP = 0x0202;
     private const int WM_RBUTTONUP = 0x0205;
+    private const int NIN_BALLOONUSERCLICK = 0x0405;
 
     private readonly HwndSource _window;
     private readonly IntPtr _hIcon;
@@ -48,6 +49,11 @@ public sealed class TrayIcon : IDisposable
             ShowMenu();
             handled = true;
         }
+        else if (msg == CallbackMessage && (int)lParam == NIN_BALLOONUSERCLICK)
+        {
+            _ = Updater.InstallAsync();
+            handled = true;
+        }
         else if (msg == _taskbarCreated)
         {
             Add(); // Explorer restarted
@@ -72,6 +78,13 @@ public sealed class TrayIcon : IDisposable
     {
         var settings = SettingsStore.Current;
         _menu.Items.Clear();
+        if (Updater.Available is { } update)
+        {
+            var install = new MenuItem { Header = Strings.UpdateTo(update.Version.ToString(3)), FontWeight = FontWeights.SemiBold, IsEnabled = !Updater.Busy };
+            install.Click += (_, _) => _ = Updater.InstallAsync();
+            _menu.Items.Add(install);
+            _menu.Items.Add(new Separator());
+        }
         Item(Strings.AddClock, () => App.Instance.AddWidget("clock"));
         Item(Strings.AddWeather, () => App.Instance.AddWidget("weather"));
         _menu.Items.Add(new Separator());
@@ -148,6 +161,18 @@ public sealed class TrayIcon : IDisposable
         autostart.IsChecked = current != AutostartMethod.Off;
         _menu.Items.Add(autostart);
         _menu.Items.Add(new Separator());
+        var updates = new MenuItem { Header = Strings.UpdatesMenu };
+        var checkNow = new MenuItem { Header = Strings.CheckForUpdates, IsEnabled = !Updater.Busy };
+        checkNow.Click += (_, _) => _ = Updater.CheckAsync(manual: true);
+        updates.Items.Add(checkNow);
+        var automatic = new MenuItem { Header = Strings.CheckAutomatically, IsCheckable = true, IsChecked = settings.CheckUpdates };
+        automatic.Click += (_, _) =>
+        {
+            settings.CheckUpdates = automatic.IsChecked;
+            SettingsStore.Save();
+        };
+        updates.Items.Add(automatic);
+        _menu.Items.Add(updates);
         Item("About", AboutWindow.ShowOnce); // English in every language, like the About box itself
         Item(Strings.Exit, () => App.Instance.Shutdown());
     }
@@ -201,6 +226,27 @@ public sealed class TrayIcon : IDisposable
         Shell_NotifyIcon(NIM_ADD, ref data);
     }
 
+    /// <summary>A notification from the icon (a toast on Windows 11); clicking it installs the update.</summary>
+    public void Notify(string title, string text)
+    {
+        var data = NewData();
+        data.uFlags = NIF_INFO;
+        data.szInfoTitle = title;
+        data.szInfo = text;
+        data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+        data.hBalloonIcon = _hIcon;
+        Shell_NotifyIcon(NIM_MODIFY, ref data);
+    }
+
+    /// <summary>The icon's tooltip: the app name, or a status such as a running download.</summary>
+    public void SetTip(string? status)
+    {
+        var data = NewData();
+        data.uFlags = NIF_TIP;
+        data.szTip = status is null ? "PillsWidgets" : "PillsWidgets: " + status;
+        Shell_NotifyIcon(NIM_MODIFY, ref data);
+    }
+
     private NOTIFYICONDATA NewData() => new()
     {
         cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATA>(),
@@ -224,8 +270,9 @@ public sealed class TrayIcon : IDisposable
         _window.Dispose();
     }
 
-    private const uint NIM_ADD = 0, NIM_DELETE = 2;
-    private const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4;
+    private const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2;
+    private const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_INFO = 0x10;
+    private const uint NIIF_USER = 0x4, NIIF_LARGE_ICON = 0x20;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NOTIFYICONDATA

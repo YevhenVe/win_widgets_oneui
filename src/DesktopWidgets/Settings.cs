@@ -73,6 +73,8 @@ public sealed class AppSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Theme? Theme { get; set; }
     public TextColor TextColor { get; set; } = TextColor.Auto;
+    public bool CheckUpdates { get; set; } = true; // look for a newer GitHub release every 12 hours, see Updater.cs
+    public string? NotifiedUpdate { get; set; } // the version the notification area already told about
     public string? Language { get; set; } // language file code (en, uk, …); null: follow the Windows display language
     public WeatherSnapshot? LastWeather { get; set; }
 }

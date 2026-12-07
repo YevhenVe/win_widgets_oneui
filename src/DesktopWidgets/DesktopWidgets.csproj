@@ -17,6 +17,8 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredCompilationQuickJitForLoops>true</TieredCompilationQuickJitForLoops>
+    <!-- The updater downloads the zip of the same kind: with the .NET runtime or without. -->
+    <DefineConstants Condition="'$(SelfContained)' == 'true'">$(DefineConstants);SELF_CONTAINED</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

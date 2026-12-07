@@ -3,6 +3,7 @@
 ## 1.2.0 — 2026-12-07
 
 ### New
+- Updates itself: every 12 hours it looks for a newer release on GitHub and says so in the notification area. Clicking the notice, or "Update to …" at the top of the tray menu, downloads the right zip, checks its SHA-256, replaces the files and restarts in a few seconds; settings and extra language files stay. Tray menu → Updates has "Check for updates…" and a switch for the automatic checks. If the folder is not writable (Program Files), it opens the releases page instead.
 - The calendar opens like an app in iOS 26: it grows out of the clock on a spring, its corners flowing from the clock's round ends to the card's, with the glass bending along the moving edge, and folds back into the clock when it closes. With Windows animations turned off it opens at once, as before.
 - Squircle corners option under Background: superellipse corners, squarer in the middle and easing longer into the edges than circle arcs, for the widgets and the calendar, with liquid glass following the new edge.
 - Roundness slider in the tray menu under Background: from a full pill (100 %) down to slightly rounded corners (0 %). The calendar follows it, and liquid glass keeps its bent edge at any setting.
