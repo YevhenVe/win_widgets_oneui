@@ -11,13 +11,15 @@ Samsung One UI–style clock and weather widgets for the Windows 11 desktop: fro
 - **Frosted glass look**: the wallpaper behind each widget is blurred with adjustable strength (0 turns it off), edges are smooth, multiple monitors and every wallpaper fit mode are supported. New wallpapers are picked up in about a second.
 - **Soft shadow** under the widgets, can be turned off.
 - **Lives on the desktop**: widgets stay below your windows and are hidden from the taskbar and Alt+Tab.
-- **Calendar**: click the clock to open a month view; arrows or the mouse wheel change the month.
+- **Calendar**: click the clock to open a month view; it grows out of the clock like an iOS app. Arrows or the mouse wheel change the month.
+- **Corners**: a Roundness slider from a full pill down to slightly rounded corners, and an optional squircle (superellipse) shape. The calendar follows both.
 - **Move and scale**: drag to move, <kbd>Ctrl</kbd> + mouse wheel to resize (50–300 %). Positions and sizes are remembered.
 - **Tint**: one slider from black 50 % through fully transparent (default) to white 50 %.
 - **Menus** follow the Windows light or dark mode.
 - **Text colour**: picked automatically for the tinted background, or set to dark or white manually.
 - **Languages**: English and Ukrainian (Українська) built in, switched live from the tray; the date follows the chosen language. More languages can be added as files (see [Languages](#languages)).
 - **Start with Windows** three ways: a Startup folder shortcut, the registry Run key or Task Scheduler. If one doesn't work on your PC (some antivirus programs block one of them), pick another.
+- **Updates itself**: checks GitHub for a new release every 12 hours, shows a small card when there is one, and installs it in a few seconds with one click (the download is checked against its SHA-256). Can be turned off under **Updates** in the tray menu.
 - **Lightweight**: about 0 % CPU and ~45 MB RAM while idle.
 
 ## Install
@@ -37,7 +39,7 @@ Samsung One UI–style clock and weather widgets for the Windows 11 desktop: fro
 | Click the clock | Open the calendar (arrows or wheel: change month, click the title: back to today, Esc or click elsewhere: close) |
 | Click the weather widget | Open the Windows Weather app (weather.com if it is not installed) |
 | Right-click a widget | Clock: text size, short format. Weather: refresh, set location. All: scale, lock position, remove widget |
-| Tray icon | Add clock / weather, background (blur, tint, text colour), refresh background, widget shadow, language, weather location, Fahrenheit, start with Windows (off / shortcut / registry / Task Scheduler), exit |
+| Tray icon | Add clock / weather, background (blur, tint, roundness, squircle corners, liquid glass, text colour), refresh background, widget shadow, language, weather location, Fahrenheit, start with Windows (off / shortcut / registry / Task Scheduler), updates (check now, check automatically), about, exit |
 
 Settings are stored in `%LOCALAPPDATA%\DesktopWidgets\settings.json`.
 
