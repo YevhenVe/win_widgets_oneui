@@ -10,8 +10,7 @@ namespace DesktopWidgets;
 /// For every pixel the distance to the pill's edge (a rounded-rectangle SDF) and the direction to it are
 /// worked out; inside a band along the edge the wallpaper is sampled further out, more so towards the
 /// rim (the pow(t, 2.2) falloff), and not at all in the middle. Red, green and blue are bent by slightly
-/// different amounts for a hint of colour fringing, and the rim gets a highlight from above and a soft
-/// shade below. Works from the full-resolution wallpaper on the CPU, so it needs neither a screen capture
+/// different amounts for a hint of colour fringing. No lighting is added. Works from the full-resolution wallpaper on the CPU, so it needs neither a screen capture
 /// nor a GPU. One instance per widget: it keeps a blurred crop around the widget and reuses it while the
 /// widget moves within it.
 /// </summary>
@@ -20,7 +19,6 @@ internal sealed class LiquidGlass
     private const double MaxBend = 1.15;    // displacement at the rim at 100 % refraction, as a share of the band
     private const double Fringe = 0.1;      // red is bent this much more, blue this much less
     private const int Slack = 160;          // extra crop around the widget so small moves reuse the blur
-    private static readonly (double X, double Y) Light = Normalize(-0.35, -1);
 
     private byte[] _crop = Array.Empty<byte>(); // blurred BGRA crop of the full-resolution wallpaper
     private Int32Rect _cropRect;                 // its place in the wallpaper
@@ -119,15 +117,6 @@ internal sealed class LiquidGlass
                 b = Sample(_crop, cs, cw, ch, sx + ox * (1 - Fringe), sy + oy * (1 - Fringe)).B;
             }
 
-            // Rim light: bright where the edge faces the light, a soft shade where it faces away.
-            var rim = Math.Pow(t, 3);
-            var facing = nx * Light.X + ny * Light.Y;
-            var highlight = rim * Math.Max(0, facing) * 0.6 + rim * 0.08;
-            var shade = rim * Math.Max(0, -facing) * 0.2;
-            r = (r + (255 - r) * highlight) * (1 - shade);
-            g = (g + (255 - g) * highlight) * (1 - shade);
-            b = (b + (255 - b) * highlight) * (1 - shade);
-
             var i = y * stride + x * 4;
             dst[i] = (byte)Math.Clamp(b * coverage, 0, 255);
             dst[i + 1] = (byte)Math.Clamp(g * coverage, 0, 255);
@@ -211,10 +200,4 @@ internal sealed class LiquidGlass
         inner.X + inner.Width <= outer.X + outer.Width && inner.Y + inner.Height <= outer.Y + outer.Height;
 
     private static Int32Rect Inflate(Int32Rect r, int by) => new(r.X - by, r.Y - by, r.Width + by * 2, r.Height + by * 2);
-
-    private static (double X, double Y) Normalize(double x, double y)
-    {
-        var len = Math.Sqrt(x * x + y * y);
-        return (x / len, y / len);
-    }
 }

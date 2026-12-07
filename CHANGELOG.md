@@ -3,7 +3,7 @@
 ## 1.1.0 — 2026-12-06
 
 ### New
-- Liquid glass: the wallpaper under the widgets bends at their rounded edges like thick glass, with a light rim on top and a faint colour fringe. Turn it on in the tray menu under Background; the Refraction slider sets how strongly the edges bend.
+- Liquid glass: the wallpaper under the widgets bends at their rounded edges like thick glass, with a faint colour fringe. Turn it on in the tray menu under Background; the Refraction slider sets how strongly the edges bend.
 - The calendar shows what is behind it, windows included, blurred and with the same liquid glass rim, and follows windows that move behind it. It is left out of screenshots while it is open.
 
 ## 1.0.2 — 2026-11-29
