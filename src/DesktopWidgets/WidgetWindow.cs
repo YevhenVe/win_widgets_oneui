@@ -20,6 +20,25 @@ public abstract class WidgetWindow : Window
 {
     public const double PillHeight = 112;
     public const double PillWidth = 260; // every widget has the same footprint
+
+    /// <summary>The smallest corner radius (Roundness 0 %), like a Windows 11 window.</summary>
+    public const double MinCornerRadius = 8;
+
+    /// <summary>The Roundness setting as 0..1.</summary>
+    public static double Roundness => Math.Clamp(SettingsStore.Current.Roundness, 0, 100) / 100.0;
+
+    /// <summary>The pill's corner radius: from 8 at 0 % to a full pill (half the height) at 100 %.</summary>
+    public static double PillRadius => MinCornerRadius + (PillHeight / 2 - MinCornerRadius) * Roundness;
+
+    /// <summary>The narrowest liquid glass band on a pill, whatever its corners.</summary>
+    public const double PillMinBand = PillHeight * 0.35;
+
+    public void ApplyRoundness()
+    {
+        var radius = new CornerRadius(PillRadius);
+        _frostLayer.CornerRadius = radius;
+        _pill.CornerRadius = radius;
+    }
     private const double ShadowMargin = 22; // transparent room around the pill for its drop shadow
     private const double MinScale = 0.5;
     private const double MaxScale = 3.0;
@@ -61,11 +80,9 @@ public abstract class WidgetWindow : Window
         Top = config.Top;
         FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI");
 
-        var radius = new CornerRadius(PillHeight / 2);
-        _frostLayer.CornerRadius = radius;
         _pill.Height = PillHeight;
         _pill.Width = PillWidth;
-        _pill.CornerRadius = radius;
+        ApplyRoundness();
         _pill.BorderThickness = new Thickness(1);
         _pill.Padding = new Thickness(20, 0, 36, 0);
 
@@ -240,7 +257,9 @@ public abstract class WidgetWindow : Window
             var area = Backdrop.Map(rect);
             luminance = Backdrop.Luminance(area);
             var settings = SettingsStore.Current;
-            if (settings.LiquidGlass && _liquid.Render(rect, settings.Refraction / 100.0) is { } glass)
+            var pixelsPerUnit = (rect.Bottom - rect.Top) / PillHeight; // includes the widget's scale
+            if (settings.LiquidGlass &&
+                _liquid.Render(rect, settings.Refraction / 100.0, PillRadius * pixelsPerUnit, minBand: PillMinBand * pixelsPerUnit) is { } glass)
             {
                 if (_glass != glass)
                     (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });

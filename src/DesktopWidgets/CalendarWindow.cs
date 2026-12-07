@@ -20,7 +20,12 @@ internal sealed class CalendarWindow : Window
     private const double CellHeight = 36;
     private const double ShadowMargin = 22; // transparent room around the card for its drop shadow
     private const double Gap = 10;          // between the clock and the card
-    private const double CornerRadius = 28;
+    private const double FullCornerRadius = 28; // the card's corners at Roundness 100 %
+    private const double MinBand = 22;           // the narrowest liquid glass band on the card
+
+    /// <summary>The card's corner radius, following the widgets' Roundness: 8 at 0 %, 28 at 100 %.</summary>
+    private static double CornerRadius =>
+        WidgetWindow.MinCornerRadius + (FullCornerRadius - WidgetWindow.MinCornerRadius) * WidgetWindow.Roundness;
 
     private readonly WidgetWindow _anchor;
     private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
@@ -71,6 +76,7 @@ internal sealed class CalendarWindow : Window
     private readonly Border _animOutline = new();
     private Rect _from, _to;                   // the pill and the card, in window units
     private double _fromRadius, _toRadius;
+    private double _fromBand, _toBand;          // liquid glass band widths, in window units
     private double _progress;                  // 0 = the pill, 1 = the card
     private bool _animating, _dismissing;
     private long _animStartTicks;
@@ -199,8 +205,13 @@ internal sealed class CalendarWindow : Window
 
         var pill = _pillPx;
         _from = FromScreen(pill);
-        _fromRadius = _from.Height / 2;
-        _toRadius = CornerRadius * _to.Height / Math.Max(1, _frostLayer.ActualHeight);
+        // Start from the clock's own shape: its corner radius and glass band, scaled to its size on screen.
+        var pillScale = _from.Height / WidgetWindow.PillHeight;
+        _fromRadius = WidgetWindow.PillRadius * pillScale;
+        _fromBand = Math.Max(_fromRadius, WidgetWindow.PillMinBand * pillScale);
+        var cardScale = _to.Height / Math.Max(1, _frostLayer.ActualHeight);
+        _toRadius = CornerRadius * cardScale;
+        _toBand = Math.Max(_toRadius, MinBand * cardScale);
         _animArea = new Native.RECT
         {
             Left = Math.Min(pill.Left, card.Left),
@@ -226,7 +237,7 @@ internal sealed class CalendarWindow : Window
     private double PixelsPerUnit => _dpi;
 
     /// <summary>The larger corner radius of the two shapes, in screen pixels (how far the glass can bend).</summary>
-    private double MaxRadiusPx => Math.Max(_fromRadius, _toRadius) * PixelsPerUnit;
+    private double MaxRadiusPx => Math.Max(_fromBand, _toBand) * PixelsPerUnit;
 
     /// <summary>A screen rectangle in window units, from where the window was placed.</summary>
     private Rect FromScreen(Native.RECT r) =>
@@ -325,8 +336,9 @@ internal sealed class CalendarWindow : Window
         var px = ToScreen(rect);
         var settings = SettingsStore.Current;
         var refraction = settings.LiquidGlass ? settings.Refraction / 100.0 : 0;
+        var band = _fromBand + (_toBand - _fromBand) * Math.Clamp(p, 0, 1);
         if (_behind is not null)
-            _animGlass.Source = _liquid.Render(px, refraction, radius * PixelsPerUnit, _behind, step: 2);
+            _animGlass.Source = _liquid.Render(px, refraction, radius * PixelsPerUnit, _behind, step: 2, minBand: band * PixelsPerUnit);
 
         // The month shows through the shape and fades in over the second half.
         var local = _root.TransformToVisual(_shape).TransformBounds(rect);
@@ -350,7 +362,7 @@ internal sealed class CalendarWindow : Window
     }
 
     /// <summary>How far around the card a capture has to reach for its blur and bent edge.</summary>
-    private int CardReach => LiquidGlass.Reach(CornerRadius * _dpi * _anchor.Config.Scale) + 8;
+    private int CardReach => LiquidGlass.Reach(Math.Max(CornerRadius, MinBand) * _dpi * _anchor.Config.Scale) + 8;
 
     /// <summary>A new capture of what is behind the card, so windows moving behind it show through.</summary>
     private void RefreshBehind()
@@ -457,11 +469,11 @@ internal sealed class CalendarWindow : Window
 
         if (_placed && _behind is { } behind && _frostLayer.ActualHeight > 0 &&
             ToScreen(_frostLayer.TransformToAncestor(_root).TransformBounds(new Rect(0, 0, _frostLayer.ActualWidth, _frostLayer.ActualHeight))) is var glassRect &&
-            CornerRadius * (glassRect.Bottom - glassRect.Top) / _frostLayer.ActualHeight is var radius)
+            (glassRect.Bottom - glassRect.Top) / _frostLayer.ActualHeight is var pixelsPerUnit)
         {
             var settings = SettingsStore.Current;
             var refraction = settings.LiquidGlass ? settings.Refraction / 100.0 : 0;
-            if (_liquid.Render(glassRect, refraction, radius, behind) is { } glass)
+            if (_liquid.Render(glassRect, refraction, CornerRadius * pixelsPerUnit, behind, minBand: MinBand * pixelsPerUnit) is { } glass)
             {
                 if (_glass != glass)
                     (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });

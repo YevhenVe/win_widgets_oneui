@@ -29,16 +29,16 @@ internal sealed class LiquidGlass
     /// <summary>What the glass shows: BGRA pixels whose top left is at (OriginX, OriginY) on screen. A new Version drops the cached blur.</summary>
     public sealed record Source(byte[] Pixels, int Width, int Height, int OriginX, int OriginY, int Version);
 
-    /// <summary>How far outside the shape the bent and blurred samples reach, for a corner radius in pixels.</summary>
-    public static int Reach(double radius) => (int)Math.Ceiling(radius * MaxBend * (1 + Fringe)) + (int)Math.Round(Backdrop.FullBlurRadius) + 2;
+    /// <summary>How far outside the shape the bent and blurred samples reach, for a bending band in pixels.</summary>
+    public static int Reach(double band) => (int)Math.Ceiling(band * MaxBend * (1 + Fringe)) + (int)Math.Round(Backdrop.FullBlurRadius) + 2;
 
     /// <summary>
     /// Blurs the source once for everything inside <paramref name="area"/> (screen pixels), so an animation that
     /// moves and resizes the shape within it does not blur again on every frame.
     /// </summary>
-    public void Prepare(Native.RECT area, double maxCornerRadius, Source source)
+    public void Prepare(Native.RECT area, double maxBand, Source source)
     {
-        var reach = Reach(maxCornerRadius);
+        var reach = Reach(maxBand);
         var blur = (int)Math.Round(Backdrop.FullBlurRadius);
         Crop(source.Pixels, source.Width, source.Height,
             new Int32Rect(area.Left - source.OriginX - reach, area.Top - source.OriginY - reach,
@@ -49,9 +49,11 @@ internal sealed class LiquidGlass
     /// Draws the glass for a rounded rectangle at <paramref name="rect"/> (physical screen pixels) with the given
     /// corner radius (a pill when null). Shows <paramref name="source"/>, or the full-resolution wallpaper.
     /// With <paramref name="step"/> 2 the bitmap is drawn at half resolution (for frames of an animation) and is
-    /// meant to be stretched to the shape's size. Returns null when there is nothing to show.
+    /// meant to be stretched to the shape's size. The bending band follows the rounded corners but is at least
+    /// <paramref name="minBand"/> pixels wide, so nearly square corners still get the effect along the edges.
+    /// Returns null when there is nothing to show.
     /// </summary>
-    public WriteableBitmap? Render(Native.RECT rect, double refraction, double? cornerRadius = null, Source? source = null, int step = 1)
+    public WriteableBitmap? Render(Native.RECT rect, double refraction, double? cornerRadius = null, Source? source = null, int step = 1, double minBand = 0)
     {
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
         step = Math.Max(1, step);
@@ -65,8 +67,8 @@ internal sealed class LiquidGlass
 
         double hw = width / 2.0, hh = height / 2.0;
         var radius = Math.Clamp(cornerRadius ?? Math.Min(hw, hh), 0, Math.Min(hw, hh));
-        // The bending band follows the rounded corners: on a pill it reaches half the height.
-        var band = Math.Max(1, radius);
+        // The bending band follows the rounded corners (on a pill it reaches half the height), never narrower than minBand.
+        var band = Math.Max(1, Math.Min(Math.Max(radius, minBand), Math.Min(hw, hh)));
         var bend = Math.Clamp(refraction, 0, 1) * band * MaxBend;
         var blur = (int)Math.Round(Backdrop.FullBlurRadius);
 

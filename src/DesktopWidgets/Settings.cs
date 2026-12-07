@@ -67,6 +67,7 @@ public sealed class AppSettings
     public int Tint { get; set; } // -50 (black) .. 0 (none) .. +50 (white), in percent
     public bool LiquidGlass { get; set; } // the wallpaper bent at the pill's rim (LiquidGlass.cs) instead of plain frost
     public int Refraction { get; set; } = 70; // liquid glass bending, 0 .. 100 %
+    public int Roundness { get; set; } = 100; // corner rounding of the widgets and the calendar: 0 (8 px) .. 100 % (a pill)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Theme? Theme { get; set; }

@@ -12,6 +12,7 @@
     "TintNone": "Tint: none",
     "TintBlack": "Tint: black {0}%",
     "TintWhite": "Tint: white {0}%",
+    "Roundness": "Roundness: {0}%",
     "LiquidGlass": "Liquid glass",
     "Refraction": "Refraction: {0}%",
     "TextColorHeader": "Text color",

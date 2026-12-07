@@ -147,6 +147,17 @@ public partial class App : Application
         Backdrop.LiquidGlassChanged(); // loads or frees the full-resolution wallpaper, then redraws the widgets
     }
 
+    public void SetRoundness(int roundness)
+    {
+        SettingsStore.Current.Roundness = roundness;
+        SettingsStore.Save();
+        foreach (var w in _widgets)
+        {
+            w.ApplyRoundness();
+            w.UpdateBackdrop();
+        }
+    }
+
     public void SetRefraction(int refraction)
     {
         SettingsStore.Current.Refraction = refraction;
