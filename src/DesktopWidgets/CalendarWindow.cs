@@ -70,7 +70,9 @@ internal sealed class CalendarWindow : Window
     private readonly Grid _root = new();
     private readonly Grid _scaled = new();
     private readonly Grid _shape = new();
+    // Glass and tint go under the month, the outline over it; both only while animating.
     private readonly Canvas _anim = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly Canvas _animFront = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private readonly Image _animGlass = new() { Stretch = Stretch.Fill };
     private readonly Border _animTint = new();
     private readonly Border _animOutline = new();
@@ -129,9 +131,10 @@ internal sealed class CalendarWindow : Window
         _scaled.Children.Add(_shape);
         _anim.Children.Add(_animGlass);
         _anim.Children.Add(_animTint);
-        _anim.Children.Add(_animOutline);
-        _root.Children.Add(_scaled);
+        _animFront.Children.Add(_animOutline);
         _root.Children.Add(_anim);
+        _root.Children.Add(_scaled);
+        _root.Children.Add(_animFront);
         _root.Opacity = 0; // nothing shows until Open has set up the first frame
         Content = _root;
 
@@ -272,6 +275,7 @@ internal sealed class CalendarWindow : Window
         _animOutline.BorderBrush = WidgetWindow.TintBorder();
         _animOutline.BorderThickness = new Thickness(_to.Height / Math.Max(1, _frostLayer.ActualHeight));
         _anim.Visibility = Visibility.Visible;
+        _animFront.Visibility = Visibility.Visible;
         ApplyFrame(from);
         CompositionTarget.Rendering -= OnFrame;
         CompositionTarget.Rendering += OnFrame;
@@ -355,6 +359,7 @@ internal sealed class CalendarWindow : Window
     {
         _animating = false;
         _anim.Visibility = Visibility.Collapsed;
+        _animFront.Visibility = Visibility.Collapsed;
         _shape.Clip = null;
         if (_card.Child is UIElement month)
             month.Opacity = 1;
