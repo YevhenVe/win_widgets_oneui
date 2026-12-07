@@ -229,7 +229,28 @@ internal static class Native
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex));
     }
 
-    // Screen capture (calendar glass): what is on screen under the calendar, taken before it shows.
+    // Screen capture (calendar glass): what is on screen under the calendar, without the calendar itself.
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
+
+    /// <summary>
+    /// Captures the screen with <paramref name="hidden"/> left out. The window is excluded from capture only for
+    /// these few milliseconds, so screenshots and recordings still show it the rest of the time.
+    /// </summary>
+    public static byte[]? CaptureScreenWithout(IntPtr hidden, RECT r)
+    {
+        var excluded = hidden != IntPtr.Zero && SetWindowDisplayAffinity(hidden, 0x11); // WDA_EXCLUDEFROMCAPTURE
+        try
+        {
+            return CaptureScreen(r);
+        }
+        finally
+        {
+            if (excluded)
+                SetWindowDisplayAffinity(hidden, 0); // WDA_NONE
+        }
+    }
 
     private const int SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
 

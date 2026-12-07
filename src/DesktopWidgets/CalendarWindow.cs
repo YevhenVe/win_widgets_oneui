@@ -45,9 +45,11 @@ internal sealed class CalendarWindow : Window
     private bool _closing;
     private bool _wasActive;
 
-    // The card floats over other windows, so its glass shows a capture of the screen behind it, taken once
-    // as it opens, before it is visible (so the card stays in screenshots, which a live capture would prevent).
+    // The card floats over other windows, so its glass shows a capture of the screen behind it, refreshed
+    // while it is open so moving windows show through. The card is left out of each capture only for the
+    // moment it takes, so it still shows in screenshots.
     private readonly LiquidGlass _liquid = new();
+    private readonly DispatcherTimer _captureTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private LiquidGlass.Source? _behind;
     private int _captureVersion;
     private WriteableBitmap? _glass;
@@ -142,10 +144,12 @@ internal sealed class CalendarWindow : Window
         };
         Closing += (_, _) => _closing = true;
 
+        _captureTimer.Tick += (_, _) => RefreshBehind();
         Backdrop.Changed += UpdateLook;
         Closed += (_, _) =>
         {
             CompositionTarget.Rendering -= OnFrame;
+            _captureTimer.Stop();
             Backdrop.Changed -= UpdateLook;
         };
     }
@@ -163,7 +167,10 @@ internal sealed class CalendarWindow : Window
             return;
         }
         _dismissing = true;
-        // The capture from the opening covers the whole area (a new one would show the card itself).
+        _captureTimer.Stop();
+        // A fresh capture of the whole area: the live ones only cover the card.
+        if (CaptureBehind(_animArea, LiquidGlass.Reach(MaxRadiusPx) + 8) is { } behind)
+            _behind = behind;
         if (_behind is not null)
             _liquid.Prepare(Inflate(_animArea, 0.06), MaxRadiusPx, _behind);
         BeginAnimation(_animating ? _progress : 1);
@@ -184,8 +191,9 @@ internal sealed class CalendarWindow : Window
         var card = ToScreen(_to);
         if (!AnimationsOn)
         {
-            _behind = CaptureBehind(card, LiquidGlass.Reach(CornerRadius * _dpi * _anchor.Config.Scale) + 8);
+            _behind = CaptureBehind(card, CardReach);
             UpdateLook();
+            _captureTimer.Start();
             return;
         }
 
@@ -338,6 +346,23 @@ internal sealed class CalendarWindow : Window
             month.Opacity = 1;
         _frostLayer.Visibility = Visibility.Visible;
         UpdateLook();
+        _captureTimer.Start();
+    }
+
+    /// <summary>How far around the card a capture has to reach for its blur and bent edge.</summary>
+    private int CardReach => LiquidGlass.Reach(CornerRadius * _dpi * _anchor.Config.Scale) + 8;
+
+    /// <summary>A new capture of what is behind the card, so windows moving behind it show through.</summary>
+    private void RefreshBehind()
+    {
+        if (_animating || !_placed || _frostLayer.ActualHeight <= 0)
+            return;
+        var card = ToScreen(_frostLayer.TransformToAncestor(_root).TransformBounds(new Rect(0, 0, _frostLayer.ActualWidth, _frostLayer.ActualHeight)));
+        if (CaptureBehind(card, CardReach) is { } behind)
+        {
+            _behind = behind;
+            UpdateLook();
+        }
     }
 
     /// <summary>Opens centred below the clock, or above it when there is no room, inside the monitor's work area.</summary>
@@ -474,7 +499,7 @@ internal sealed class CalendarWindow : Window
         _rendered = true;
     }
 
-    /// <summary>The screen around the card, without the card itself (it is left out of captures).</summary>
+    /// <summary>The screen around the card, without the card itself.</summary>
     private LiquidGlass.Source? CaptureBehind(Native.RECT card, int margin)
     {
         var screen = Native.VirtualScreen();
@@ -485,7 +510,7 @@ internal sealed class CalendarWindow : Window
             Right = Math.Min(screen.Right, card.Right + margin),
             Bottom = Math.Min(screen.Bottom, card.Bottom + margin),
         };
-        return Native.CaptureScreen(area) is { } pixels
+        return Native.CaptureScreenWithout(new WindowInteropHelper(this).Handle, area) is { } pixels
             ? new LiquidGlass.Source(pixels, area.Right - area.Left, area.Bottom - area.Top, area.Left, area.Top, ++_captureVersion)
             : null;
     }
