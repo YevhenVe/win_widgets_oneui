@@ -76,6 +76,10 @@ internal sealed class CalendarWindow : Window
     private readonly Image _animGlass = new() { Stretch = Stretch.Fill };
     private readonly Border _animTint = new();
     private readonly Border _animOutline = new();
+    private double _animOutlineThickness = 1;
+    private Brush _animOutlineBrush = Brushes.Transparent;
+    // The card's thin border as its own layer: a smooth-corner mask would cut the card's own border at the corners.
+    private readonly Border _cardOutline = new() { IsHitTestVisible = false };
     private Rect _from, _to;                   // the pill and the card, in window units
     private double _fromRadius, _toRadius;
     private double _fromBand, _toBand;          // liquid glass band widths, in window units
@@ -127,6 +131,9 @@ internal sealed class CalendarWindow : Window
         _shape.Margin = new Thickness(ShadowMargin);
         _shape.Children.Add(_frostLayer);
         _shape.Children.Add(_card);
+        _shape.Children.Add(_cardOutline);
+        _card.BorderBrush = Brushes.Transparent; // keeps the layout; the visible line is _cardOutline
+        _frostLayer.SizeChanged += (_, _) => ApplyShape();
         _scaled.LayoutTransform = new ScaleTransform(anchor.Config.Scale, anchor.Config.Scale);
         _scaled.Children.Add(_shape);
         _anim.Children.Add(_animGlass);
@@ -270,10 +277,10 @@ internal sealed class CalendarWindow : Window
         _animStartTicks = 0; // the clock starts at the first frame on screen, so the start isn't skipped
         _frostLayer.Visibility = Visibility.Hidden;
         _card.Background = Brushes.Transparent;
-        _card.BorderBrush = Brushes.Transparent;
+        _cardOutline.Visibility = Visibility.Hidden;
         _animTint.Background = WidgetWindow.TintBrush();
-        _animOutline.BorderBrush = WidgetWindow.TintBorder();
-        _animOutline.BorderThickness = new Thickness(_to.Height / Math.Max(1, _frostLayer.ActualHeight));
+        _animOutlineBrush = WidgetWindow.TintBorder();
+        _animOutlineThickness = _to.Height / Math.Max(1, _frostLayer.ActualHeight);
         _anim.Visibility = Visibility.Visible;
         _animFront.Visibility = Visibility.Visible;
         ApplyFrame(from);
@@ -335,8 +342,8 @@ internal sealed class CalendarWindow : Window
             layer.Width = rect.Width;
             layer.Height = rect.Height;
         }
-        _animTint.CornerRadius = new System.Windows.CornerRadius(radius);
-        _animOutline.CornerRadius = new System.Windows.CornerRadius(radius);
+        Corners.Shape(_animTint, radius, rect.Width, rect.Height);
+        Corners.Outline(_animOutline, radius, rect.Width, rect.Height, _animOutlineThickness, _animOutlineBrush);
 
         // The glass for this exact shape; at half resolution while it moves, which the eye can't tell.
         var px = ToScreen(rect);
@@ -344,12 +351,12 @@ internal sealed class CalendarWindow : Window
         var refraction = settings.LiquidGlass ? settings.Refraction / 100.0 : 0;
         var band = _fromBand + (_toBand - _fromBand) * Math.Clamp(p, 0, 1);
         if (_behind is not null)
-            _animGlass.Source = _liquid.Render(px, refraction, radius * PixelsPerUnit, _behind, step: 2, minBand: band * PixelsPerUnit);
+            _animGlass.Source = _liquid.Render(px, refraction, radius * PixelsPerUnit, _behind, step: 2, minBand: band * PixelsPerUnit, smooth: Corners.Smooth);
 
         // The month shows through the shape and fades in early, while the shape is still growing.
         var local = _root.TransformToVisual(_shape).TransformBounds(rect);
         var scale = local.Height / rect.Height;
-        _shape.Clip = new RectangleGeometry(local, radius * scale, radius * scale);
+        _shape.Clip = Corners.Clip(local, radius * scale);
         if (_card.Child is UIElement month)
             month.Opacity = Math.Clamp((p - 0.12) / 0.38, 0, 1);
     }
@@ -364,6 +371,7 @@ internal sealed class CalendarWindow : Window
         if (_card.Child is UIElement month)
             month.Opacity = 1;
         _frostLayer.Visibility = Visibility.Visible;
+        _cardOutline.Visibility = Visibility.Visible;
         UpdateLook();
         _captureTimer.Start();
     }
@@ -472,7 +480,7 @@ internal sealed class CalendarWindow : Window
     {
         if (_animating)
             return; // the animation draws its own layers
-        _card.BorderBrush = WidgetWindow.TintBorder();
+        ApplyShape();
 
         if (_placed && _behind is { } behind && _frostLayer.ActualHeight > 0 &&
             ToScreen(_frostLayer.TransformToAncestor(_root).TransformBounds(new Rect(0, 0, _frostLayer.ActualWidth, _frostLayer.ActualHeight))) is var glassRect &&
@@ -480,7 +488,7 @@ internal sealed class CalendarWindow : Window
         {
             var settings = SettingsStore.Current;
             var refraction = settings.LiquidGlass ? settings.Refraction / 100.0 : 0;
-            if (_liquid.Render(glassRect, refraction, CornerRadius * pixelsPerUnit, behind, minBand: MinBand * pixelsPerUnit) is { } glass)
+            if (_liquid.Render(glassRect, refraction, CornerRadius * pixelsPerUnit, behind, minBand: MinBand * pixelsPerUnit, smooth: Corners.Smooth) is { } glass)
             {
                 if (_glass != glass)
                     (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });
@@ -516,6 +524,15 @@ internal sealed class CalendarWindow : Window
         }
         Render();
         _rendered = true;
+    }
+
+    /// <summary>The card's corners (round or smooth) and its thin border, for its current size.</summary>
+    private void ApplyShape()
+    {
+        double w = _frostLayer.ActualWidth, h = _frostLayer.ActualHeight;
+        Corners.Shape(_frostLayer, CornerRadius, w, h);
+        Corners.Shape(_card, CornerRadius, w, h);
+        Corners.Outline(_cardOutline, CornerRadius, w, h, 1, WidgetWindow.TintBorder());
     }
 
     /// <summary>The screen around the card, without the card itself.</summary>

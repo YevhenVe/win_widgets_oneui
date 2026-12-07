@@ -53,7 +53,7 @@ internal sealed class LiquidGlass
     /// <paramref name="minBand"/> pixels wide, so nearly square corners still get the effect along the edges.
     /// Returns null when there is nothing to show.
     /// </summary>
-    public WriteableBitmap? Render(Native.RECT rect, double refraction, double? cornerRadius = null, Source? source = null, int step = 1, double minBand = 0)
+    public WriteableBitmap? Render(Native.RECT rect, double refraction, double? cornerRadius = null, Source? source = null, int step = 1, double minBand = 0, bool smooth = false)
     {
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
         step = Math.Max(1, step);
@@ -90,6 +90,20 @@ internal sealed class LiquidGlass
         int cw = _cropRect.Width, ch = _cropRect.Height, cs = cw * 4;
         var edge = 0.5 * step; // anti-aliasing width in screen pixels
 
+        // Smooth (squircle) corners are modelled as a superellipse spanning p = (1 + smoothing) r along each edge,
+        // with the exponent chosen so it meets the true corner's middle; the exact edge comes from the shape's
+        // mask, so here the glass is just made a pixel larger to leave no gap under it.
+        var corner = radius;
+        var exponent = 2.0;
+        var grow = 0.0;
+        if (smooth && radius > 0.5)
+        {
+            var smoothing = Math.Min(Corners.Smoothing, Math.Max(0, Math.Min(hw, hh) / radius - 1));
+            corner = Math.Min((1 + smoothing) * radius, Math.Min(hw, hh));
+            exponent = corner > radius * 1.0001 ? Math.Log(2) / -Math.Log(1 - (1 - Math.Sqrt(0.5)) * radius / corner) : 2;
+            grow = 1;
+        }
+
         for (var outY = 0; outY < outH; outY++)
         for (var outX = 0; outX < outW; outX++)
         {
@@ -97,27 +111,39 @@ internal sealed class LiquidGlass
             double fx = (outX + 0.5) * step, fy = (outY + 0.5) * step;
             // Signed distance to the rounded rectangle (negative inside) and the outward normal.
             double px = fx - hw, py = fy - hh;
-            double qx = Math.Abs(px) - (hw - radius), qy = Math.Abs(py) - (hh - radius);
+            double qx = Math.Abs(px) - (hw - corner), qy = Math.Abs(py) - (hh - corner);
             double dist, nx, ny;
             if (qx > 0 && qy > 0)
             {
-                var len = Math.Sqrt(qx * qx + qy * qy);
-                dist = len - radius;
-                nx = qx / len * Math.Sign(px);
-                ny = qy / len * Math.Sign(py);
+                if (exponent == 2)
+                {
+                    var len = Math.Sqrt(qx * qx + qy * qy);
+                    dist = len - corner;
+                    nx = qx / len * Math.Sign(px);
+                    ny = qy / len * Math.Sign(py);
+                }
+                else
+                {
+                    var len = Math.Pow(Math.Pow(qx, exponent) + Math.Pow(qy, exponent), 1 / exponent);
+                    dist = len - corner;
+                    double gx = Math.Pow(qx, exponent - 1), gy = Math.Pow(qy, exponent - 1);
+                    var glen = Math.Sqrt(gx * gx + gy * gy);
+                    nx = gx / glen * Math.Sign(px);
+                    ny = gy / glen * Math.Sign(py);
+                }
             }
             else if (qx > qy)
             {
-                dist = qx - radius;
+                dist = qx - corner;
                 (nx, ny) = (Math.Sign(px), 0);
             }
             else
             {
-                dist = qy - radius;
+                dist = qy - corner;
                 (nx, ny) = (0, Math.Sign(py));
             }
 
-            var coverage = Math.Clamp((edge - dist) / (edge * 2), 0, 1); // anti-aliased edge
+            var coverage = Math.Clamp((edge - (dist - grow)) / (edge * 2), 0, 1); // anti-aliased edge
             if (coverage <= 0)
                 continue;
 

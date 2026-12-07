@@ -35,9 +35,9 @@ public abstract class WidgetWindow : Window
 
     public void ApplyRoundness()
     {
-        var radius = new CornerRadius(PillRadius);
-        _frostLayer.CornerRadius = radius;
-        _pill.CornerRadius = radius;
+        Corners.Shape(_frostLayer, PillRadius, PillWidth, PillHeight);
+        Corners.Shape(_pill, PillRadius, PillWidth, PillHeight);
+        Corners.Outline(_outline, PillRadius, PillWidth, PillHeight, 1, TintBorder());
     }
     private const double ShadowMargin = 22; // transparent room around the pill for its drop shadow
     private const double MinScale = 0.5;
@@ -51,6 +51,8 @@ public abstract class WidgetWindow : Window
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
     private readonly Border _frostLayer = new();
+    // The thin border is its own layer: a mask for smooth corners would cut the pill's own border at the corners.
+    private readonly Border _outline = new() { IsHitTestVisible = false };
     private readonly LiquidGlass _liquid = new();
     private WriteableBitmap? _glass; // the last liquid glass bitmap, redrawn in place while the size stays the same
     private ImageBrush? _glassBrush;
@@ -83,14 +85,15 @@ public abstract class WidgetWindow : Window
         _pill.Height = PillHeight;
         _pill.Width = PillWidth;
         ApplyRoundness();
-        _pill.BorderThickness = new Thickness(1);
+        _pill.BorderThickness = new Thickness(1); // keeps the layout; the visible line is _outline
+        _pill.BorderBrush = Brushes.Transparent;
         _pill.Padding = new Thickness(20, 0, 36, 0);
 
         // The margin sits inside the scale transform so the shadow room grows with the widget.
         Content = new Grid
         {
             LayoutTransform = _scale,
-            Children = { new Grid { Margin = new Thickness(ShadowMargin), Children = { _frostLayer, _pill } } },
+            Children = { new Grid { Margin = new Thickness(ShadowMargin), Children = { _frostLayer, _pill, _outline } } },
         };
         ApplyScale(config.Scale);
         ApplyShadow();
@@ -259,7 +262,7 @@ public abstract class WidgetWindow : Window
             var settings = SettingsStore.Current;
             var pixelsPerUnit = (rect.Bottom - rect.Top) / PillHeight; // includes the widget's scale
             if (settings.LiquidGlass &&
-                _liquid.Render(rect, settings.Refraction / 100.0, PillRadius * pixelsPerUnit, minBand: PillMinBand * pixelsPerUnit) is { } glass)
+                _liquid.Render(rect, settings.Refraction / 100.0, PillRadius * pixelsPerUnit, minBand: PillMinBand * pixelsPerUnit, smooth: Corners.Smooth) is { } glass)
             {
                 if (_glass != glass)
                     (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });
@@ -275,7 +278,7 @@ public abstract class WidgetWindow : Window
         _frostLayer.Background = background;
 
         _pill.Background = TintBrush();
-        _pill.BorderBrush = TintBorder();
+        Corners.Outline(_outline, PillRadius, PillWidth, PillHeight, 1, TintBorder());
 
         // Text inherits Window.Foreground, so every widget uses the same colour.
         Foreground = UsesDarkText(luminance) ? DarkText : LightText;

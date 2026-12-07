@@ -80,6 +80,9 @@ public sealed class TrayIcon : IDisposable
         background.Items.Add(SliderItem(0, 100, settings.BlurAmount, Strings.BlurAmount, App.Instance.SetBlurAmount));
         background.Items.Add(SliderItem(-50, 50, settings.Tint, Strings.Tint, App.Instance.SetTint));
         background.Items.Add(SliderItem(0, 100, settings.Roundness, Strings.Roundness, App.Instance.SetRoundness));
+        var smooth = new MenuItem { Header = Strings.SmoothCorners, IsCheckable = true, IsChecked = settings.SmoothCorners, StaysOpenOnClick = true };
+        smooth.Click += (_, _) => App.Instance.SetSmoothCorners(smooth.IsChecked);
+        background.Items.Add(smooth);
         background.Items.Add(new Separator());
         var liquid = new MenuItem { Header = Strings.LiquidGlass, IsCheckable = true, IsChecked = settings.LiquidGlass, StaysOpenOnClick = true };
         var refraction = SliderItem(0, 100, settings.Refraction, Strings.Refraction, App.Instance.SetRefraction);

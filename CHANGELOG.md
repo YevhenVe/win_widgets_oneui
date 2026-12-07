@@ -4,6 +4,7 @@
 
 ### New
 - The calendar opens like an app in iOS 26: it grows out of the clock on a spring, its corners flowing from the clock's round ends to the card's, with the glass bending along the moving edge, and folds back into the clock when it closes. With Windows animations turned off it opens at once, as before.
+- Smooth corners option under Background: continuous (squircle) corners like iOS instead of circle arcs, for the widgets and the calendar, with liquid glass following the new edge.
 - Roundness slider in the tray menu under Background: from a full pill (100 %) down to slightly rounded corners (0 %). The calendar follows it, and liquid glass keeps its bent edge at any setting.
 
 ### Changed

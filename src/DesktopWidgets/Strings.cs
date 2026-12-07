@@ -199,6 +199,7 @@ public static class Strings
         _ => F("TintWhite", percent),
     };
     public static string Roundness(int percent) => F("Roundness", percent);
+    public static string SmoothCorners => S();
     public static string LiquidGlass => S();
     public static string Refraction(int percent) => F("Refraction", percent);
     public static string TextColorHeader => S();

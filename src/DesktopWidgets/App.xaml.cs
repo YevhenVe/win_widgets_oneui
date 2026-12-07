@@ -158,6 +158,17 @@ public partial class App : Application
         }
     }
 
+    public void SetSmoothCorners(bool enabled)
+    {
+        SettingsStore.Current.SmoothCorners = enabled;
+        SettingsStore.Save();
+        foreach (var w in _widgets)
+        {
+            w.ApplyRoundness();
+            w.UpdateBackdrop();
+        }
+    }
+
     public void SetRefraction(int refraction)
     {
         SettingsStore.Current.Refraction = refraction;
