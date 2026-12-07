@@ -264,7 +264,7 @@ internal sealed class CalendarWindow : Window
     {
         _animating = true;
         _animFrom = from;
-        _animStartTicks = DateTime.UtcNow.Ticks;
+        _animStartTicks = 0; // the clock starts at the first frame on screen, so the start isn't skipped
         _frostLayer.Visibility = Visibility.Hidden;
         _card.Background = Brushes.Transparent;
         _card.BorderBrush = Brushes.Transparent;
@@ -279,6 +279,8 @@ internal sealed class CalendarWindow : Window
 
     private void OnFrame(object? sender, EventArgs e)
     {
+        if (_animStartTicks == 0)
+            _animStartTicks = DateTime.UtcNow.Ticks;
         var t = (DateTime.UtcNow.Ticks - _animStartTicks) / (double)TimeSpan.TicksPerSecond;
         if (_dismissing)
         {
@@ -340,12 +342,12 @@ internal sealed class CalendarWindow : Window
         if (_behind is not null)
             _animGlass.Source = _liquid.Render(px, refraction, radius * PixelsPerUnit, _behind, step: 2, minBand: band * PixelsPerUnit);
 
-        // The month shows through the shape and fades in over the second half.
+        // The month shows through the shape and fades in early, while the shape is still growing.
         var local = _root.TransformToVisual(_shape).TransformBounds(rect);
         var scale = local.Height / rect.Height;
         _shape.Clip = new RectangleGeometry(local, radius * scale, radius * scale);
         if (_card.Child is UIElement month)
-            month.Opacity = Math.Clamp((p - 0.4) / 0.5, 0, 1);
+            month.Opacity = Math.Clamp((p - 0.12) / 0.38, 0, 1);
     }
 
     /// <summary>The card has arrived: back to the normal layers and live captures.</summary>

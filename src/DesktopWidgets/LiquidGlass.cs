@@ -155,14 +155,18 @@ internal sealed class LiquidGlass
     {
         int w = rect.Width, h = rect.Height, stride = w * 4;
         var crop = new byte[stride * h];
+        // The part inside the source is copied a row at a time; outside it, the edge pixels are repeated.
+        int x0 = Math.Clamp(-rect.X, 0, w), x1 = Math.Clamp(fullW - rect.X, x0, w);
         for (var y = 0; y < h; y++)
         {
             var sy = Math.Clamp(rect.Y + y, 0, fullH - 1);
-            for (var x = 0; x < w; x++)
-            {
-                var sx = Math.Clamp(rect.X + x, 0, fullW - 1);
-                Buffer.BlockCopy(full, (sy * fullW + sx) * 4, crop, y * stride + x * 4, 4);
-            }
+            var row = y * stride;
+            if (x1 > x0)
+                Buffer.BlockCopy(full, (sy * fullW + rect.X + x0) * 4, crop, row + x0 * 4, (x1 - x0) * 4);
+            for (var x = 0; x < x0; x++)
+                Buffer.BlockCopy(full, sy * fullW * 4, crop, row + x * 4, 4);
+            for (var x = x1; x < w; x++)
+                Buffer.BlockCopy(full, (sy * fullW + fullW - 1) * 4, crop, row + x * 4, 4);
         }
         if (blur > 0)
             BoxBlur(crop, w, h, blur);
@@ -189,7 +193,7 @@ internal sealed class LiquidGlass
         for (var line = 0; line < lines; line++)
         {
             var start = line * lineStep;
-            for (var c = 0; c < 4; c++)
+            for (var c = 0; c < 3; c++) // blue, green, red: alpha is never read
             {
                 // Running sum with the edge pixels repeated.
                 var sum = 0;
