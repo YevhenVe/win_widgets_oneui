@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 — 2026-12-06
+
+### Fixed
+- With liquid glass on, the widgets kept showing the old wallpaper after it was changed.
+
 ## 1.1.0 — 2026-12-06
 
 ### New

@@ -12,7 +12,7 @@
     <Company>Rascal Dev Labs LLC</Company>
     <Copyright>© 2026 Rascal Dev Labs LLC</Copyright>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <!-- Idle desktop widget: favour a small footprint over GC throughput. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

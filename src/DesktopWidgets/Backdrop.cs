@@ -259,13 +259,16 @@ internal static class Backdrop
             _signature = ReadSignature();
             var (monitors, position, background) = ReadDesktop();
             _sharp = Compose(monitors, position, background);
-            SetImage(Blur(_sharp, Radius));
+            // The full-resolution copy first: SetImage tells the widgets to redraw, and liquid glass reads it.
             BuildFull(monitors, position, background);
+            SetImage(Blur(_sharp, Radius));
         }
         catch (Exception ex)
         {
             WidgetWindow.Log("backdrop failed: " + ex);
             _sharp = null;
+            _fullPixels = Array.Empty<byte>();
+            FullVersion++;
             SetImage(null);
         }
         WidgetWindow.Log($"backdrop rebuilt in {watch.ElapsedMilliseconds} ms ({reason})");
