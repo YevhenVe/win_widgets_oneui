@@ -107,15 +107,58 @@ internal static class Backdrop
         ReblurTimer.Start();
     }
 
-    /// <summary>The backdrop image's BGRA pixels, for effects that read it directly (liquid glass).</summary>
-    public static bool TryGetPixels(out byte[] pixels, out int stride, out int width, out int height)
+    // Full-resolution, unblurred wallpaper for liquid glass, kept only while it is on (~4 bytes per screen pixel).
+    private static byte[] _fullPixels = Array.Empty<byte>();
+    private static int _fullWidth, _fullHeight;
+
+    /// <summary>Changes whenever the full-resolution pixels do, so cached crops of them can be dropped.</summary>
+    public static int FullVersion { get; private set; }
+
+    /// <summary>The full-resolution wallpaper (BGRA, physical pixels, origin at the virtual screen's top left).</summary>
+    public static bool TryGetFullPixels(out byte[] pixels, out int width, out int height, out int originX, out int originY)
     {
-        pixels = _pixels;
-        stride = _stride;
-        width = Image?.PixelWidth ?? 0;
-        height = Image?.PixelHeight ?? 0;
-        return pixels.Length > 0 && width > 1 && height > 1;
+        pixels = _fullPixels;
+        (width, height, originX, originY) = (_fullWidth, _fullHeight, _virtual.X, _virtual.Y);
+        return pixels.Length > 0;
     }
+
+    /// <summary>Builds or frees the full-resolution copy after liquid glass was switched.</summary>
+    public static void LiquidGlassChanged()
+    {
+        if (SettingsStore.Current.LiquidGlass == (_fullPixels.Length > 0))
+            return;
+        try
+        {
+            var (monitors, position, background) = ReadDesktop();
+            BuildFull(monitors, position, background);
+        }
+        catch (Exception ex)
+        {
+            WidgetWindow.Log("full backdrop failed: " + ex.Message);
+        }
+        Changed?.Invoke();
+    }
+
+    private static void BuildFull(List<MonitorWallpaper> monitors, WallpaperPosition position, Color background)
+    {
+        if (!SettingsStore.Current.LiquidGlass)
+        {
+            _fullPixels = Array.Empty<byte>();
+            (_fullWidth, _fullHeight) = (0, 0);
+        }
+        else
+        {
+            var full = Compose(monitors, position, background, scale: 1);
+            (_fullWidth, _fullHeight) = (full.PixelWidth, full.PixelHeight);
+            _fullPixels = new byte[_fullWidth * 4 * _fullHeight];
+            full.CopyPixels(_fullPixels, _fullWidth * 4, 0);
+        }
+        FullVersion++;
+        MemoryTrim.Schedule();
+    }
+
+    /// <summary>Blur strength in physical pixels (the backdrop image blurs at 1/Downscale).</summary>
+    public static double FullBlurRadius => Radius * Downscale;
 
     /// <summary>Maps a physical screen rectangle to the backdrop image's pixel space.</summary>
     public static Rect Map(Native.RECT r) => new(
@@ -217,6 +260,7 @@ internal static class Backdrop
             var (monitors, position, background) = ReadDesktop();
             _sharp = Compose(monitors, position, background);
             SetImage(Blur(_sharp, Radius));
+            BuildFull(monitors, position, background);
         }
         catch (Exception ex)
         {
@@ -260,7 +304,7 @@ internal static class Backdrop
         MemoryTrim.Schedule();
     }
 
-    private static BitmapSource Compose(List<MonitorWallpaper> monitors, WallpaperPosition position, Color background)
+    private static BitmapSource Compose(List<MonitorWallpaper> monitors, WallpaperPosition position, Color background, int scale = Downscale)
     {
         var left = monitors.Min(m => m.Bounds.Left);
         var top = monitors.Min(m => m.Bounds.Top);
@@ -268,11 +312,11 @@ internal static class Backdrop
         var bottom = monitors.Max(m => m.Bounds.Bottom);
         _virtual = new Int32Rect(left, top, right - left, bottom - top);
 
-        var width = Math.Max(1, _virtual.Width / Downscale);
-        var height = Math.Max(1, _virtual.Height / Downscale);
+        var width = Math.Max(1, _virtual.Width / scale);
+        var height = Math.Max(1, _virtual.Height / scale);
         Rect ToLocal(Native.RECT r) => new(
-            (double)(r.Left - left) / Downscale, (double)(r.Top - top) / Downscale,
-            (double)(r.Right - r.Left) / Downscale, (double)(r.Bottom - r.Top) / Downscale);
+            (double)(r.Left - left) / scale, (double)(r.Top - top) / scale,
+            (double)(r.Right - r.Left) / scale, (double)(r.Bottom - r.Top) / scale);
 
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -280,14 +324,14 @@ internal static class Backdrop
             dc.DrawRectangle(new SolidColorBrush(background), null, new Rect(0, 0, width, height));
             if (position == WallpaperPosition.Span)
             {
-                if (monitors.FirstOrDefault(m => m.Path != null)?.Path is { } span && Load(span) is { } img)
+                if (monitors.FirstOrDefault(m => m.Path != null)?.Path is { } span && Load(span, scale) is { } img)
                     DrawFitted(dc, img, new Rect(0, 0, width, height), WallpaperPosition.Fill);
             }
             else
             {
                 foreach (var m in monitors)
                 {
-                    if (m.Path is null || Load(m.Path) is not { } img)
+                    if (m.Path is null || Load(m.Path, scale) is not { } img)
                         continue;
                     var rect = ToLocal(m.Bounds);
                     dc.PushClip(new RectangleGeometry(rect));
@@ -321,7 +365,7 @@ internal static class Backdrop
                 dc.DrawRectangle(brush, null, target);
                 break;
             case WallpaperPosition.Center:
-                // Images are decoded at 1/Downscale, so their pixel size already matches the canvas.
+                // Images are decoded at the canvas scale, so their pixel size already matches it.
                 dc.DrawImage(img, Centered(target, iw, ih));
                 break;
             default:
@@ -341,7 +385,7 @@ internal static class Backdrop
     private static Rect Centered(Rect target, double w, double h) =>
         new(target.X + (target.Width - w) / 2, target.Y + (target.Height - h) / 2, w, h);
 
-    private static BitmapSource? Load(string path)
+    private static BitmapSource? Load(string path, int scale)
     {
         try
         {
@@ -350,7 +394,7 @@ internal static class Backdrop
             var image = new BitmapImage();
             image.BeginInit();
             image.StreamSource = new MemoryStream(bytes);
-            image.DecodePixelWidth = Math.Max(16, probe.PixelWidth / Downscale);
+            image.DecodePixelWidth = Math.Max(16, probe.PixelWidth / scale);
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             image.EndInit();

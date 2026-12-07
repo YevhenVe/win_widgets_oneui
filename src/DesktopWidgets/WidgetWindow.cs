@@ -32,7 +32,8 @@ public abstract class WidgetWindow : Window
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
     private readonly Border _frostLayer = new();
-    private WriteableBitmap? _glass; // liquid glass, redrawn in place while the size stays the same
+    private readonly LiquidGlass _liquid = new();
+    private WriteableBitmap? _glass; // the last liquid glass bitmap, redrawn in place while the size stays the same
     private ImageBrush? _glassBrush;
     private readonly Border _pill = new();
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
@@ -239,8 +240,7 @@ public abstract class WidgetWindow : Window
             var area = Backdrop.Map(rect);
             luminance = Backdrop.Luminance(area);
             var settings = SettingsStore.Current;
-            if (settings.LiquidGlass &&
-                LiquidGlass.Render(rect.Right - rect.Left, rect.Bottom - rect.Top, area, settings.Refraction / 100.0, _glass) is { } glass)
+            if (settings.LiquidGlass && _liquid.Render(rect, settings.Refraction / 100.0) is { } glass)
             {
                 if (_glass != glass)
                     (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });

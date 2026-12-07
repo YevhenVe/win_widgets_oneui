@@ -144,8 +144,7 @@ public partial class App : Application
     {
         SettingsStore.Current.LiquidGlass = enabled;
         SettingsStore.Save();
-        foreach (var w in _widgets)
-            w.UpdateBackdrop();
+        Backdrop.LiquidGlassChanged(); // loads or frees the full-resolution wallpaper, then redraws the widgets
     }
 
     public void SetRefraction(int refraction)
