@@ -45,10 +45,9 @@ internal sealed class CalendarWindow : Window
     private bool _closing;
     private bool _wasActive;
 
-    // The card floats over other windows, so its glass shows a capture of the screen behind it (the card
-    // itself is left out of captures), refreshed while it is open so moving windows show through.
+    // The card floats over other windows, so its glass shows a capture of the screen behind it, taken once
+    // as it opens, before it is visible (so the card stays in screenshots, which a live capture would prevent).
     private readonly LiquidGlass _liquid = new();
-    private readonly DispatcherTimer _captureTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private LiquidGlass.Source? _behind;
     private int _captureVersion;
     private WriteableBitmap? _glass;
@@ -75,6 +74,13 @@ internal sealed class CalendarWindow : Window
     private long _animStartTicks;
     private double _animFrom;
     private Native.RECT _animArea;             // screen pixels the animation covers (the pill and the card)
+
+    // Where OnSourceInitialized put the window, in screen pixels. The window only gets there a little later,
+    // so screen positions are worked out from this rather than from where the window happens to be.
+    private bool _placed;
+    private int _windowX, _windowY;
+    private double _dpi = 1;
+    private Native.RECT _pillPx;
 
     public CalendarWindow(WidgetWindow anchor)
     {
@@ -118,6 +124,7 @@ internal sealed class CalendarWindow : Window
         _anim.Children.Add(_animOutline);
         _root.Children.Add(_scaled);
         _root.Children.Add(_anim);
+        _root.Opacity = 0; // nothing shows until Open has set up the first frame
         Content = _root;
 
         MouseWheel += (_, e) => ShowMonth(e.Delta > 0 ? -1 : 1);
@@ -135,29 +142,10 @@ internal sealed class CalendarWindow : Window
         };
         Closing += (_, _) => _closing = true;
 
-        Loaded += (_, _) => Open();
-        ContentRendered += (_, _) =>
-        {
-            if (_animating)
-                return; // the end of the opening does this
-            UpdateLook();
-            _captureTimer.Start();
-        };
-        LocationChanged += (_, _) =>
-        {
-            _behind = null; // captured for the old place
-            UpdateLook();
-        };
-        _captureTimer.Tick += (_, _) =>
-        {
-            _behind = null;
-            UpdateLook();
-        };
         Backdrop.Changed += UpdateLook;
         Closed += (_, _) =>
         {
             CompositionTarget.Rendering -= OnFrame;
-            _captureTimer.Stop();
             Backdrop.Changed -= UpdateLook;
         };
     }
@@ -175,13 +163,9 @@ internal sealed class CalendarWindow : Window
             return;
         }
         _dismissing = true;
-        _captureTimer.Stop();
-        // A fresh capture of the whole area, since the card's own refreshes only cover the card.
-        if (CaptureBehind(_animArea, LiquidGlass.Reach(MaxRadiusPx) + 8) is { } behind)
-        {
-            _behind = behind;
-            _liquid.Prepare(Inflate(_animArea, 0.06), MaxRadiusPx, behind);
-        }
+        // The capture from the opening covers the whole area (a new one would show the card itself).
+        if (_behind is not null)
+            _liquid.Prepare(Inflate(_animArea, 0.06), MaxRadiusPx, _behind);
         BeginAnimation(_animating ? _progress : 1);
     }
 
@@ -190,14 +174,23 @@ internal sealed class CalendarWindow : Window
     /// <summary>Opens with the animation, or just shows the card when animations are off.</summary>
     private void Open()
     {
-        if (!AnimationsOn || _anchor.PillScreenRect() is not { } pill || ScreenRect() is not { } card)
+        _root.Opacity = 1;
+        if (!_placed)
         {
             UpdateLook();
             return;
         }
-
-        _from = FromScreen(pill);
         _to = _frostLayer.TransformToAncestor(_root).TransformBounds(new Rect(0, 0, _frostLayer.ActualWidth, _frostLayer.ActualHeight));
+        var card = ToScreen(_to);
+        if (!AnimationsOn)
+        {
+            _behind = CaptureBehind(card, LiquidGlass.Reach(CornerRadius * _dpi * _anchor.Config.Scale) + 8);
+            UpdateLook();
+            return;
+        }
+
+        var pill = _pillPx;
+        _from = FromScreen(pill);
         _fromRadius = _from.Height / 2;
         _toRadius = CornerRadius * _to.Height / Math.Max(1, _frostLayer.ActualHeight);
         _animArea = new Native.RECT
@@ -222,17 +215,23 @@ internal sealed class CalendarWindow : Window
     }
 
     /// <summary>Screen pixels per window unit.</summary>
-    private double PixelsPerUnit => VisualTreeHelper.GetDpi(this).DpiScaleX;
+    private double PixelsPerUnit => _dpi;
 
     /// <summary>The larger corner radius of the two shapes, in screen pixels (how far the glass can bend).</summary>
     private double MaxRadiusPx => Math.Max(_fromRadius, _toRadius) * PixelsPerUnit;
 
-    private Rect FromScreen(Native.RECT r)
+    /// <summary>A screen rectangle in window units, from where the window was placed.</summary>
+    private Rect FromScreen(Native.RECT r) =>
+        new((r.Left - _windowX) / _dpi, (r.Top - _windowY) / _dpi, (r.Right - r.Left) / _dpi, (r.Bottom - r.Top) / _dpi);
+
+    /// <summary>A rectangle in window units on screen, from where the window was placed.</summary>
+    private Native.RECT ToScreen(Rect r) => new()
     {
-        var a = _root.PointFromScreen(new Point(r.Left, r.Top));
-        var b = _root.PointFromScreen(new Point(r.Right, r.Bottom));
-        return new Rect(a, b);
-    }
+        Left = _windowX + (int)Math.Round(r.Left * _dpi),
+        Top = _windowY + (int)Math.Round(r.Top * _dpi),
+        Right = _windowX + (int)Math.Round(r.Right * _dpi),
+        Bottom = _windowY + (int)Math.Round(r.Bottom * _dpi),
+    };
 
     private static Native.RECT Inflate(Native.RECT r, double share)
     {
@@ -315,9 +314,7 @@ internal sealed class CalendarWindow : Window
         _animOutline.CornerRadius = new System.Windows.CornerRadius(radius);
 
         // The glass for this exact shape; at half resolution while it moves, which the eye can't tell.
-        var a = _root.PointToScreen(rect.TopLeft);
-        var b = _root.PointToScreen(rect.BottomRight);
-        var px = new Native.RECT { Left = (int)Math.Round(a.X), Top = (int)Math.Round(a.Y), Right = (int)Math.Round(b.X), Bottom = (int)Math.Round(b.Y) };
+        var px = ToScreen(rect);
         var settings = SettingsStore.Current;
         var refraction = settings.LiquidGlass ? settings.Refraction / 100.0 : 0;
         if (_behind is not null)
@@ -341,7 +338,6 @@ internal sealed class CalendarWindow : Window
             month.Opacity = 1;
         _frostLayer.Visibility = Visibility.Visible;
         UpdateLook();
-        _captureTimer.Start();
     }
 
     /// <summary>Opens centred below the clock, or above it when there is no room, inside the monitor's work area.</summary>
@@ -350,9 +346,11 @@ internal sealed class CalendarWindow : Window
         base.OnSourceInitialized(e);
         var hwnd = new WindowInteropHelper(this).Handle;
         Native.SetToolWindow(hwnd);
-        Native.ExcludeFromCapture(hwnd); // so a screen capture shows what is behind the card
         if (_anchor.PillScreenRect() is not { } pill)
+        {
+            Open(); // shows the card without the animation
             return;
+        }
 
         var dpi = VisualTreeHelper.GetDpi(_anchor).DpiScaleX;
         var content = (UIElement)Content;
@@ -378,6 +376,12 @@ internal sealed class CalendarWindow : Window
         x -= extendLeft;
         y -= extendTop;
         Native.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+        // WPF would otherwise move the window to its own Left/Top once it is shown.
+        Left = x / dpi;
+        Top = y / dpi;
+        (_placed, _windowX, _windowY, _dpi, _pillPx) = (true, x, y, dpi, pill);
+        UpdateLayout();
+        Open();
     }
 
     private Border NavButton(string chevron, int months, HorizontalAlignment side)
@@ -426,9 +430,9 @@ internal sealed class CalendarWindow : Window
             return; // the animation draws its own layers
         _card.BorderBrush = WidgetWindow.TintBorder();
 
-        if (ScreenRect() is { } glassRect &&
-            CornerRadius * (glassRect.Bottom - glassRect.Top) / Math.Max(1, _frostLayer.ActualHeight) is var radius &&
-            (_behind ??= CaptureBehind(glassRect, LiquidGlass.Reach(radius) + 4)) is { } behind)
+        if (_placed && _behind is { } behind && _frostLayer.ActualHeight > 0 &&
+            ToScreen(_frostLayer.TransformToAncestor(_root).TransformBounds(new Rect(0, 0, _frostLayer.ActualWidth, _frostLayer.ActualHeight))) is var glassRect &&
+            CornerRadius * (glassRect.Bottom - glassRect.Top) / _frostLayer.ActualHeight is var radius)
         {
             var settings = SettingsStore.Current;
             var refraction = settings.LiquidGlass ? settings.Refraction / 100.0 : 0;

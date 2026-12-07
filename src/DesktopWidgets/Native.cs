@@ -229,13 +229,10 @@ internal static class Native
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex));
     }
 
-    // Screen capture (calendar glass): what is on screen under a window, without the window itself.
+    // Screen capture (calendar glass): what is on screen under the calendar, taken before it shows.
 
-    private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
     private const int SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
 
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr hWnd);
@@ -282,8 +279,6 @@ internal static class Native
         return new RECT { Left = x, Top = y, Right = x + GetSystemMetrics(78), Bottom = y + GetSystemMetrics(79) };
     }
 
-    /// <summary>Leaves the window out of screen captures, so a capture shows what is behind it.</summary>
-    public static void ExcludeFromCapture(IntPtr hwnd) => SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
 
     /// <summary>What is on screen inside the rectangle (physical pixels), as top-down BGRA; null if it failed.</summary>
     public static byte[]? CaptureScreen(RECT r)
