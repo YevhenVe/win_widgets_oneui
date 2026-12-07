@@ -90,17 +90,14 @@ internal sealed class LiquidGlass
         int cw = _cropRect.Width, ch = _cropRect.Height, cs = cw * 4;
         var edge = 0.5 * step; // anti-aliasing width in screen pixels
 
-        // Smooth (squircle) corners are modelled as a superellipse spanning p = (1 + smoothing) r along each edge,
-        // with the exponent chosen so it meets the true corner's middle; the exact edge comes from the shape's
-        // mask, so here the glass is just made a pixel larger to leave no gap under it.
+        // Squircle corners: the same superellipse as Corners.Squircle. The exact edge comes from the shape's mask,
+        // so the glass is made a pixel larger to leave no gap under it.
         var corner = radius;
         var exponent = 2.0;
         var grow = 0.0;
         if (smooth && radius > 0.5)
         {
-            var smoothing = Math.Min(Corners.Smoothing, Math.Max(0, Math.Min(hw, hh) / radius - 1));
-            corner = Math.Min((1 + smoothing) * radius, Math.Min(hw, hh));
-            exponent = corner > radius * 1.0001 ? Math.Log(2) / -Math.Log(1 - (1 - Math.Sqrt(0.5)) * radius / corner) : 2;
+            (corner, exponent) = Corners.Superellipse(radius, hw * 2, hh * 2);
             grow = 1;
         }
 

@@ -13,7 +13,7 @@
     "TintBlack": "Tint: black {0}%",
     "TintWhite": "Tint: white {0}%",
     "Roundness": "Roundness: {0}%",
-    "SmoothCorners": "Smooth corners (squircle)",
+    "SmoothCorners": "Squircle corners",
     "LiquidGlass": "Liquid glass",
     "Refraction": "Refraction: {0}%",
     "TextColorHeader": "Text color",

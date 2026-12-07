@@ -6,81 +6,79 @@ using System.Windows.Media;
 namespace DesktopWidgets;
 
 /// <summary>
-/// Corner shapes for the widgets and the calendar: plain round corners, or "smooth corners" (the iOS squircle,
-/// continuous curvature) when the option is on. WPF borders can only round with circle arcs, so smooth corners
-/// are drawn as a geometry (Figma's corner smoothing, 60 % like iOS) and applied as an opacity mask, which the
-/// drop shadow follows too.
+/// Corner shapes for the widgets and the calendar: plain round corners, or squircle corners when the option is on.
+/// A squircle corner is a superellipse that starts further along each edge than the circle arc and is squarer in
+/// the middle, so it reads as a different shape even on a small pill. WPF borders can only round with circle arcs,
+/// so squircles are drawn as a geometry and applied as an opacity mask, which the drop shadow follows too.
 /// </summary>
 internal static class Corners
 {
-    /// <summary>Corner smoothing, 0..1. 0.6 is what iOS uses.</summary>
-    public const double Smoothing = 0.6;
+    /// <summary>How far a squircle corner reaches along each edge, relative to the round corner's radius.</summary>
+    public const double Reach = 1.6;
+
+    /// <summary>The superellipse exponent: 2 would be a circle, higher is squarer.</summary>
+    private const double Exponent = 5;
+
+    private const int Steps = 32; // points per corner
 
     public static bool Smooth => SettingsStore.Current.SmoothCorners;
 
-    /// <summary>A rounded rectangle with continuous (squircle) corners of the given radius.</summary>
+    /// <summary>
+    /// The squircle corner for a round corner of this radius: its size along each edge and its exponent. When the
+    /// shape is too small for the full reach, the corner is made rounder instead, so its middle keeps moving inward
+    /// as the radius grows and the Roundness slider still changes the shape up to 100 %.
+    /// </summary>
+    public static (double Extent, double Exponent) Superellipse(double radius, double width, double height)
+    {
+        var wanted = Math.Max(0, radius * Reach);
+        var extent = Math.Min(wanted, Math.Min(width, height) / 2);
+        if (extent <= 0 || wanted <= extent)
+            return (extent, Exponent);
+        // Inset of the corner's middle (per axis) of the unlimited corner, reached with the smaller extent.
+        var inset = wanted * (1 - Math.Pow(2, -1 / Exponent));
+        var exponent = -Math.Log(2) / Math.Log(1 - Math.Min(inset / extent, 0.29));
+        return (extent, Math.Max(2, exponent));
+    }
+
+    /// <summary>A rectangle with squircle corners matching round corners of the given radius.</summary>
     public static Geometry Squircle(Rect rect, double radius)
     {
         double x = rect.X, y = rect.Y, w = rect.Width, h = rect.Height;
-        var budget = Math.Min(w, h) / 2;
-        var r = Math.Clamp(radius, 0, budget);
-        if (r <= 0.01)
+        var (e, n) = Superellipse(radius, w, h);
+        if (e <= 0.01)
             return new RectangleGeometry(rect);
-
-        // Figma's continuous corner: a circular arc in the middle, eased into the straight edges by two curves,
-        // the whole corner spanning p = (1 + smoothing) r along each edge (less when the shape is too small).
-        var smoothing = Math.Min(Smoothing, Math.Max(0, budget / r - 1));
-        var p = Math.Min((1 + smoothing) * r, budget);
-        var arcMeasure = 90 * (1 - smoothing);
-        var arc = Math.Sin(Rad(arcMeasure / 2)) * r * Math.Sqrt(2);
-        var alpha = (90 - arcMeasure) / 2;
-        var p3ToP4 = r * Math.Tan(Rad(alpha / 2));
-        var beta = 45 * smoothing;
-        var c = p3ToP4 * Math.Cos(Rad(beta));
-        var d = c * Math.Tan(Rad(beta));
-        var b = (p - arc - c - d) / 3;
-        var a = 2 * b;
 
         var g = new StreamGeometry();
         using (var ctx = g.Open())
         {
-            var size = new Size(r, r);
-            var s = new Point(x + w - p, y);
-            ctx.BeginFigure(new Point(x + p, y), true, true);
-            ctx.LineTo(s, true, true);
-            // top right
-            var e = new Point(s.X + a + b + c, s.Y + d);
-            ctx.BezierTo(new Point(s.X + a, s.Y), new Point(s.X + a + b, s.Y), e, true, true);
-            var e2 = new Point(e.X + arc, e.Y + arc);
-            ctx.ArcTo(e2, size, 0, false, SweepDirection.Clockwise, true, true);
-            ctx.BezierTo(new Point(e2.X + d, e2.Y + c), new Point(e2.X + d, e2.Y + b + c), new Point(x + w, y + p), true, true);
-            // bottom right
-            s = new Point(x + w, y + h - p);
-            ctx.LineTo(s, true, true);
-            e = new Point(s.X - d, s.Y + a + b + c);
-            ctx.BezierTo(new Point(s.X, s.Y + a), new Point(s.X, s.Y + a + b), e, true, true);
-            e2 = new Point(e.X - arc, e.Y + arc);
-            ctx.ArcTo(e2, size, 0, false, SweepDirection.Clockwise, true, true);
-            ctx.BezierTo(new Point(e2.X - c, e2.Y + d), new Point(e2.X - b - c, e2.Y + d), new Point(x + w - p, y + h), true, true);
-            // bottom left
-            s = new Point(x + p, y + h);
-            ctx.LineTo(s, true, true);
-            e = new Point(s.X - a - b - c, s.Y - d);
-            ctx.BezierTo(new Point(s.X - a, s.Y), new Point(s.X - a - b, s.Y), e, true, true);
-            e2 = new Point(e.X - arc, e.Y - arc);
-            ctx.ArcTo(e2, size, 0, false, SweepDirection.Clockwise, true, true);
-            ctx.BezierTo(new Point(e2.X - d, e2.Y - c), new Point(e2.X - d, e2.Y - b - c), new Point(x, y + h - p), true, true);
-            // top left
-            s = new Point(x, y + p);
-            ctx.LineTo(s, true, true);
-            e = new Point(s.X + d, s.Y - a - b - c);
-            ctx.BezierTo(new Point(s.X, s.Y - a), new Point(s.X, s.Y - a - b), e, true, true);
-            e2 = new Point(e.X + arc, e.Y - arc);
-            ctx.ArcTo(e2, size, 0, false, SweepDirection.Clockwise, true, true);
-            ctx.BezierTo(new Point(e2.X + c, e2.Y - d), new Point(e2.X + b + c, e2.Y - d), new Point(x + p, y), true, true);
+            ctx.BeginFigure(new Point(x + e, y), true, true);
+            // Each corner: centre of its superellipse, and the directions of its two edges from there.
+            Corner(ctx, x + w - e, y + e, e, n, 1, -1);  // top right
+            Corner(ctx, x + w - e, y + h - e, e, n, 1, 1); // bottom right
+            Corner(ctx, x + e, y + h - e, e, n, -1, 1);  // bottom left
+            Corner(ctx, x + e, y + e, e, n, -1, -1);     // top left
         }
         g.Freeze();
         return g;
+    }
+
+    /// <summary>Lines along the edge to the corner, then the superellipse quarter, clockwise.</summary>
+    private static void Corner(StreamGeometryContext ctx, double cx, double cy, double e, double n, int sx, int sy)
+    {
+        // Going clockwise, the bottom right and top left corners start on a vertical edge (angle 0°),
+        // the other two on a horizontal edge (angle 90°).
+        var startsVertical = sx == sy;
+        var points = new Point[Steps + 1];
+        for (var i = 0; i <= Steps; i++)
+        {
+            var t = i / (double)Steps * Math.PI / 2;
+            var a = startsVertical ? t : Math.PI / 2 - t;
+            var px = Math.Pow(Math.Cos(a), 2 / n) * e;
+            var py = Math.Pow(Math.Sin(a), 2 / n) * e;
+            points[i] = new Point(cx + sx * px, cy + sy * py);
+        }
+        ctx.LineTo(points[0], true, true);
+        ctx.PolyLineTo(points[1..], true, true);
     }
 
     /// <summary>The shape as a clip geometry: round or smooth corners.</summary>
@@ -139,5 +137,4 @@ internal static class Corners
         return brush;
     }
 
-    private static double Rad(double degrees) => degrees * Math.PI / 180;
 }

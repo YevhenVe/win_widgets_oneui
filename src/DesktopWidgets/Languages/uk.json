@@ -13,7 +13,7 @@
     "TintBlack": "Відтінок: чорний {0}%",
     "TintWhite": "Відтінок: білий {0}%",
     "Roundness": "Заокруглення: {0}%",
-    "SmoothCorners": "Плавні кути (squircle)",
+    "SmoothCorners": "Кути squircle",
     "LiquidGlass": "Рідке скло",
     "Refraction": "Заломлення: {0}%",
     "TextColorHeader": "Колір тексту",
