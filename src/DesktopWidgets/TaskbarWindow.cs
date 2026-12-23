@@ -312,11 +312,14 @@ internal sealed partial class TaskbarWindow : Window
         PostMessage(tray, TrayIcon.CallbackMessage, IntPtr.Zero, new IntPtr(TrayIcon.WM_LBUTTONUP));
     }
 
+    /// <summary>Off in the dock's settings or in Windows itself.</summary>
+    private static bool Animated => SettingsStore.Current.TaskbarAnimation && SystemParameters.ClientAreaAnimation;
+
     private void Slide(bool show)
     {
         _shown = show;
         var to = show ? 0 : Height;
-        if (!SystemParameters.ClientAreaAnimation)
+        if (!Animated)
         {
             _slide.BeginAnimation(TranslateTransform.YProperty, null);
             _slide.Y = to;
@@ -476,7 +479,7 @@ internal sealed partial class TaskbarWindow : Window
         public void SlideFrom(double shift)
         {
             Shift = 0;
-            if (Math.Abs(shift) > 0.5 && SystemParameters.ClientAreaAnimation)
+            if (Math.Abs(shift) > 0.5 && Animated)
                 _move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(shift, 0, TimeSpan.FromMilliseconds(190)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
 
@@ -531,8 +534,11 @@ internal sealed partial class TaskbarWindow : Window
 
         private void Rise(double to)
         {
-            if (!SystemParameters.ClientAreaAnimation)
-                _lift.Y = to;
+            if (!Animated)
+            {
+                _lift.BeginAnimation(TranslateTransform.YProperty, null); // a finished animation still holds the value
+                _lift.Y = SettingsStore.Current.TaskbarAnimation ? to : 0; // switched off here: icons stay where they are
+            }
             else
                 _lift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(to < 0 ? 170 : 240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }

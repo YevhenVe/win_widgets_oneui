@@ -118,6 +118,8 @@
     "TaskbarOnHint": "Якщо вимкнути, повернеться панель Windows",
     "SizeHeader": "Розмір і розташування",
     "TaskbarReserveHint": "Вони закінчуються над панеллю й змінюються разом з її розміром",
-    "PlateCustomHint": "Для свого кольору"
+    "PlateCustomHint": "Для свого кольору",
+    "TaskbarAnimation": "Анімація",
+    "TaskbarAnimationHint": "Іконки піднімаються під мишею й плавно зсуваються"
   }
 }

@@ -118,6 +118,8 @@
     "TaskbarOnHint": "The Windows taskbar comes back when this is off",
     "SizeHeader": "Size and position",
     "TaskbarReserveHint": "They end above the taskbar and follow its size",
-    "PlateCustomHint": "For your own color"
+    "PlateCustomHint": "For your own color",
+    "TaskbarAnimation": "Animation",
+    "TaskbarAnimationHint": "Icons rise under the mouse and slide when moved"
   }
 }

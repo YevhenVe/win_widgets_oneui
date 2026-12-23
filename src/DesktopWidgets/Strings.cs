@@ -253,6 +253,8 @@ public static class Strings
     public static string SizeHeader => S();
     public static string TaskbarReserveHint => S();
     public static string PlateCustomHint => S();
+    public static string TaskbarAnimation => S();
+    public static string TaskbarAnimationHint => S();
 
     // Demo taskbar
     public static string TaskbarDemo => S();

@@ -177,6 +177,7 @@ public sealed partial class SettingsWindow
             SliderRow("\uE740", Strings.TaskbarSize, null, TaskbarWindow.MinSize, TaskbarWindow.MaxSize, () => TaskbarWindow.Metrics().Size, v => app.SetTaskbar(s => s.TaskbarSize = v)),
             SliderRow(null, Strings.TaskbarMargin, null, 0, TaskbarWindow.MaxMargin, () => TaskbarWindow.Metrics().Margin, v => app.SetTaskbar(s => s.TaskbarMargin = v)),
             SwitchRow(null, Strings.TaskbarReserve, Strings.TaskbarReserveHint, () => Settings.TaskbarReserve, on => app.SetTaskbar(s => s.TaskbarReserve = on))));
+        page.Children.Add(Card(SwitchRow("\uE945", Strings.TaskbarAnimation, Strings.TaskbarAnimationHint, () => Settings.TaskbarAnimation, on => app.SetTaskbar(s => s.TaskbarAnimation = on))));
 
         bool Custom() => Settings.PlateColor == PlateColor.Custom;
         page.Children.Add(Header(Strings.PlateHeader));

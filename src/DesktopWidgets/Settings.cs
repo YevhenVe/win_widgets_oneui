@@ -89,6 +89,7 @@ public sealed class AppSettings
     public List<DockPin>? DockPins { get; set; } // the dock's pinned apps in order; null: not yet taken over from Windows
     public List<string>? DockTray { get; set; } // notification icons shown in the dock; null: as Windows has them
     public bool TaskbarReserve { get; set; } = true; // maximized windows end above the dock and follow its size
+    public bool TaskbarAnimation { get; set; } = true; // icons rise under the mouse and slide to a new place, the dock slides away
     public PlateColor PlateColor { get; set; } = PlateColor.White; // the squircle under each dock icon
     public int PlateHue { get; set; } = 210; // PlateColor.Custom, 0 .. 360
     public int PlateLightness { get; set; } = 80; // PlateColor.Custom, 0 (black) .. 100 % (white)
