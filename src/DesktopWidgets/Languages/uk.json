@@ -67,7 +67,20 @@
     "TaskbarNotifications": "Сповіщення",
     "TaskbarClose": "Закрити вікно",
     "TaskbarCloseAll": "Закрити всі вікна",
-    "TaskbarTray": "Значки в треї (панель Windows)",
-    "TaskbarSettings": "Налаштування PillsWidgets"
+    "TaskbarTray": "Приховані значки",
+    "TaskbarSettings": "Налаштування PillsWidgets",
+    "TaskbarOn": "Замість панелі Windows",
+    "TaskbarSize": "Розмір: {0}",
+    "TaskbarMargin": "Відступ знизу: {0}",
+    "PlateHeader": "Підкладка іконок",
+    "PlateOff": "Без підкладки",
+    "PlateWhite": "Біла",
+    "PlateDark": "Темна",
+    "PlateAccent": "Колір акценту Windows",
+    "PlateIcon": "У колір іконки",
+    "PlateCustom": "Свій колір",
+    "PlateHue": "Колір: {0}°",
+    "PlateLightness": "Світлість: {0}%",
+    "PlateOpacity": "Непрозорість: {0}%"
   }
 }

@@ -74,6 +74,12 @@ public sealed class AppSettings
     public Theme? Theme { get; set; }
     public TextColor TextColor { get; set; } = TextColor.Auto;
     public bool TaskbarDemo { get; set; } // the demo taskbar (TaskbarWindow.cs), in its own process
+    public int? TaskbarSize { get; set; } // the dock's height; null: fitted to the Windows taskbar's space
+    public int? TaskbarMargin { get; set; } // from the bottom of the screen; null: centred in that space
+    public PlateColor PlateColor { get; set; } = PlateColor.White; // the squircle under each dock icon
+    public int PlateHue { get; set; } = 210; // PlateColor.Custom, 0 .. 360
+    public int PlateLightness { get; set; } = 80; // PlateColor.Custom, 0 (black) .. 100 % (white)
+    public int PlateOpacity { get; set; } = 100;
     public bool CheckUpdates { get; set; } = true; // look for a newer GitHub release every 12 hours, see Updater.cs
     public string? NotifiedUpdate { get; set; } // the version the notification area already told about
     public string? Language { get; set; } // language file code (en, uk, …); null: follow the Windows display language

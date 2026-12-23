@@ -163,6 +163,13 @@ public partial class App : Application
         taskbar.SettingsChanged();
     }
 
+    /// <summary>Changes a setting of the demo taskbar; saving sends it there.</summary>
+    public void SetTaskbar(Action<AppSettings> change)
+    {
+        change(SettingsStore.Current);
+        SettingsStore.Save();
+    }
+
     /// <summary>Tray menu switch for the demo taskbar.</summary>
     public void SetTaskbarDemo(bool enabled)
     {

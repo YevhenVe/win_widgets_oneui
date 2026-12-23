@@ -115,7 +115,7 @@ public sealed class TrayIcon : IDisposable
         Item(Strings.RefreshBackground, () => Backdrop.Rebuild("tray menu"));
         Item(Strings.WidgetShadow, () => App.Instance.SetWidgetShadow(!settings.WidgetShadow), settings.WidgetShadow);
 
-        Item(Strings.TaskbarDemo, () => App.Instance.SetTaskbarDemo(!settings.TaskbarDemo), settings.TaskbarDemo);
+        _menu.Items.Add(TaskbarMenu());
 
         // Language names stay in their own language so they can be found from any one.
         // The folder is read again on every open, so a file dropped in shows up without a restart.
@@ -173,6 +173,45 @@ public sealed class TrayIcon : IDisposable
         _menu.Items.Add(updates);
         Item("About", AboutWindow.ShowOnce); // English in every language, like the About box itself
         Item(Strings.Exit, () => App.Instance.Shutdown());
+    }
+
+    private static MenuItem TaskbarMenu()
+    {
+        var settings = SettingsStore.Current;
+        var app = App.Instance;
+        var root = new MenuItem { Header = Strings.TaskbarDemo };
+        var on = new MenuItem { Header = Strings.TaskbarOn, IsCheckable = true, IsChecked = settings.TaskbarDemo, StaysOpenOnClick = true };
+        on.Click += (_, _) => app.SetTaskbarDemo(on.IsChecked);
+        root.Items.Add(on);
+        root.Items.Add(new Separator());
+        var (size, margin) = TaskbarWindow.Metrics();
+        root.Items.Add(SliderItem(TaskbarWindow.MinSize, TaskbarWindow.MaxSize, size, Strings.TaskbarSize, v => app.SetTaskbar(s => s.TaskbarSize = v)));
+        root.Items.Add(SliderItem(0, TaskbarWindow.MaxMargin, margin, Strings.TaskbarMargin, v => app.SetTaskbar(s => s.TaskbarMargin = v)));
+        root.Items.Add(new Separator());
+        root.Items.Add(new MenuItem { Header = Strings.PlateHeader, IsEnabled = false });
+        var choices = new System.Collections.Generic.List<(PlateColor Color, MenuItem Item)>();
+        void Choose(PlateColor color)
+        {
+            foreach (var choice in choices)
+                choice.Item.IsChecked = choice.Color == color;
+            app.SetTaskbar(s => s.PlateColor = color);
+        }
+        foreach (var (color, text) in new[]
+        {
+            (PlateColor.Off, Strings.PlateOff), (PlateColor.White, Strings.PlateWhite), (PlateColor.Dark, Strings.PlateDark),
+            (PlateColor.Accent, Strings.PlateAccent), (PlateColor.Icon, Strings.PlateIcon), (PlateColor.Custom, Strings.PlateCustom),
+        })
+        {
+            var item = new MenuItem { Header = text, IsCheckable = true, IsChecked = settings.PlateColor == color, StaysOpenOnClick = true };
+            item.Click += (_, _) => Choose(color);
+            choices.Add((color, item));
+            root.Items.Add(item);
+        }
+        // Moving a colour slider picks the custom colour.
+        root.Items.Add(SliderItem(0, 360, settings.PlateHue, Strings.PlateHue, v => { settings.PlateHue = v; Choose(PlateColor.Custom); }));
+        root.Items.Add(SliderItem(0, 100, settings.PlateLightness, Strings.PlateLightness, v => { settings.PlateLightness = v; Choose(PlateColor.Custom); }));
+        root.Items.Add(SliderItem(0, 100, settings.PlateOpacity, Strings.PlateOpacity, v => app.SetTaskbar(s => s.PlateOpacity = v)));
+        return root;
     }
 
     /// <summary>A labelled slider in 1 % steps (the wheel moves it by one); the menu stays open while dragging and the widgets update live.</summary>

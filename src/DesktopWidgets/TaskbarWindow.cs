@@ -23,10 +23,11 @@ namespace DesktopWidgets;
 /// </summary>
 internal sealed class TaskbarWindow : Window
 {
-    private const double MaxPillHeight = 56, MinPillHeight = 38;
+    public const int MinSize = 36, MaxSize = 96, MaxMargin = 60;
+    private const double NaturalHeight = 56; // the dock is laid out at this height and scaled to the chosen one
     private const double Side = 10;     // from the left and right screen edges
     private const double Shadow = 20;   // transparent room above for the drop shadow
-    private const double MaxCell = 46;
+    private const double Cell = 48, Plate = 40, Lift = 8;
     private static readonly FontFamily Glyphs = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     private readonly Grid _bar = new();
@@ -42,11 +43,12 @@ internal sealed class TaskbarWindow : Window
     private readonly List<IntPtr> _hooks = new();
     private readonly Native.WinEventProc _onWindowEvent;
     private IntPtr _hwnd;
-    private double _pillHeight = MaxPillHeight, _edge = 12; // fitted to the space Windows reserves for its taskbar
+    private readonly ScaleTransform _size = new(1, 1), _fit = new(1, 1);
+    private readonly Dictionary<string, AppButton> _buttons = new();
+    private readonly Border _arrow;
     private bool _shown = true, _live;
     private int _captureTicks, _captureVersion;
     private LiquidGlass.Source? _behind; // the last capture, for the glass over a window
-    private DateTime? _peekUntil; // the Windows taskbar is shown for its notification icons until then
     private CalendarWindow? _calendar;
     private string _signature = "";
 
@@ -66,12 +68,16 @@ internal sealed class TaskbarWindow : Window
         _left = Row(StartButton(), Glyph("\uE721", Strings.TaskbarSearch, () => Keys(VK_LWIN, 'S')), Glyph("\uE7C4", Strings.TaskbarTaskView, () => Keys(VK_LWIN, VK_TAB)));
         var clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), Children = { _time, _date } };
         _clock = Button(clock, null, ToggleCalendar);
+        _arrow = Glyph("\uE70E", Strings.TaskbarTray, OpenHiddenIcons);
         _right = Row(
-            Glyph("\uE70E", Strings.TaskbarTray, Peek),
+            _arrow,
             Glyph("\uE9E9", Strings.TaskbarQuickSettings, () => Keys(VK_LWIN, 'A')),
             Glyph("\uEA8F", Strings.TaskbarNotifications, () => Keys(VK_LWIN, 'N')),
             _clock);
-        _dock.Child = Row(_left, Divider(), _apps, Divider(), _right);
+        _apps.LayoutTransform = _fit;
+        var row = Row(_left, Divider(), _apps, Divider(), _right);
+        row.LayoutTransform = _size;
+        _dock.Child = row;
 
         _bar.RenderTransform = _slide;
         _dock.SizeChanged += (_, _) => UpdateLook();
@@ -81,8 +87,7 @@ internal sealed class TaskbarWindow : Window
             ShowMenu(menu =>
             {
                 Item(menu, Strings.TaskbarSettings, OpenWidgetsMenu);
-                Item(menu, Strings.TaskbarTray, Peek);
-                menu.Items.Add(new Separator());
+                    menu.Items.Add(new Separator());
                 Item(menu, Strings.TaskbarTurnOff, () => Application.Current.Shutdown());
             });
         };
@@ -141,18 +146,29 @@ internal sealed class TaskbarWindow : Window
         Dispatcher.InvokeAsync(WindowsTaskbar.Hide, DispatcherPriority.ApplicationIdle);
     }
 
-    /// <summary>Fits the dock into the strip Windows keeps free for its taskbar at the bottom of the main monitor.</summary>
-    private void Place()
+    /// <summary>
+    /// The dock's height and its distance from the bottom of the screen: as set, or fitted to the strip Windows
+    /// keeps free for its taskbar.
+    /// </summary>
+    public static (int Size, int Margin) Metrics()
     {
         var strip = SystemParameters.PrimaryScreenHeight - SystemParameters.WorkArea.Bottom;
-        if (strip < MinPillHeight)
-            strip = MaxPillHeight + 24; // set to hide by itself, or on another side: float over the windows
-        _pillHeight = Math.Clamp(strip - 10, MinPillHeight, MaxPillHeight);
-        _edge = Math.Max(2, (strip - _pillHeight) / 2);
-        _dock.Height = _pillHeight;
-        _bar.Margin = new Thickness(Side, Shadow, Side, _edge);
-        (Width, Height) = (SystemParameters.PrimaryScreenWidth, Shadow + _pillHeight + _edge);
+        if (strip < MinSize)
+            strip = NaturalHeight + 24; // the taskbar hides by itself, or is on another side
+        var size = SettingsStore.Current.TaskbarSize ?? (int)Math.Clamp(strip - 10, MinSize, NaturalHeight);
+        var margin = SettingsStore.Current.TaskbarMargin ?? (int)Math.Max(2, (strip - size) / 2);
+        return (Math.Clamp(size, MinSize, MaxSize), Math.Clamp(margin, 0, MaxMargin));
+    }
+
+    private void Place()
+    {
+        var (size, margin) = Metrics();
+        _dock.Height = size;
+        _size.ScaleX = _size.ScaleY = size / NaturalHeight;
+        _bar.Margin = new Thickness(Side, Shadow, Side, margin);
+        (Width, Height) = (SystemParameters.PrimaryScreenWidth, Shadow + size + margin);
         (Left, Top) = (0, SystemParameters.PrimaryScreenHeight - Height);
+        FitApps();
     }
 
     private void OnDisplayChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
@@ -166,6 +182,10 @@ internal sealed class TaskbarWindow : Window
     public void SettingsChanged()
     {
         UpdateClock();
+        Place();
+        foreach (var button in _buttons.Values)
+            button.UpdatePlate();
+        UpdateLayout();
         UpdateLook();
     }
 
@@ -216,16 +236,6 @@ internal sealed class TaskbarWindow : Window
         UpdateClock();
         if (ScreenRect(_dock) is not { } dock)
             return;
-        if (_peekUntil is { } until)
-        {
-            // The Windows taskbar stays while the mouse is on it or its icon panel is open.
-            GetCursorPos(out var mouse);
-            if (mouse.Y >= dock.Top || WindowsTaskbar.OverflowOpen())
-                _peekUntil = until = Later(until, 1.5);
-            if (DateTime.UtcNow < until)
-                return;
-            _peekUntil = null;
-        }
         WindowsTaskbar.Hide(); // Explorer shows it again now and then, e.g. after a restart
 
         var show = !Native.IsFullScreenOver(Native.GetForegroundWindow(), dock);
@@ -249,18 +259,13 @@ internal sealed class TaskbarWindow : Window
             Slide(show);
     }
 
-    private static DateTime Later(DateTime until, double seconds)
+    /// <summary>Windows' panel of hidden notification icons, above the arrow; the dock stays.</summary>
+    private void OpenHiddenIcons()
     {
-        var other = DateTime.UtcNow.AddSeconds(seconds);
-        return other > until ? other : until;
-    }
-
-    /// <summary>Swaps in the Windows taskbar for a few seconds, for the notification icons this demo has no list of yet.</summary>
-    private void Peek()
-    {
-        _peekUntil = DateTime.UtcNow.AddSeconds(4);
-        Slide(false);
-        WindowsTaskbar.Restore();
+        if (ScreenRect(_arrow) is not { } arrow || ScreenRect(_dock) is not { } dock)
+            return;
+        arrow.Top = dock.Top;
+        WindowsTaskbar.ToggleHiddenIcons(arrow, (int)(8 * VisualTreeHelper.GetDpi(this).DpiScaleX));
     }
 
     /// <summary>Opens the widgets' tray menu at the mouse: its icon is on the hidden taskbar.</summary>
@@ -299,51 +304,102 @@ internal sealed class TaskbarWindow : Window
         if (signature == _signature)
             return;
         _signature = signature;
-        _apps.Children.Clear();
+        // Buttons are kept, so one that is lifted under the mouse doesn't drop when its app is clicked.
+        var views = new List<AppButton>();
         foreach (var app in apps)
-            _apps.Children.Add(AppButton(app, app.Windows.Contains(active)));
-        FitApps();
+        {
+            if (!_buttons.TryGetValue(app.Key, out var button))
+                _buttons[app.Key] = button = new AppButton(this);
+            button.Show(app, app.Windows.Contains(active));
+            views.Add(button);
+        }
+        if (!views.SequenceEqual(_apps.Children.Cast<AppButton>()))
+        {
+            _apps.Children.Clear();
+            views.ForEach(v => _apps.Children.Add(v));
+            foreach (var gone in _buttons.Where(b => !views.Contains(b.Value)).Select(b => b.Key).ToList())
+                _buttons.Remove(gone);
+            FitApps();
+        }
     }
 
-    /// <summary>Makes the app buttons narrower when they would not fit on the screen.</summary>
+    /// <summary>Shrinks the app icons when they would not fit on the screen.</summary>
     private void FitApps()
     {
         if (_apps.Children.Count == 0)
             return;
-        var room = Width - 2 * (Side + GlassPill.SidePadding + DividerWidth) - _left.ActualWidth - _right.ActualWidth;
-        var cell = Math.Clamp(room / _apps.Children.Count, 18, MaxCell);
-        foreach (FrameworkElement child in _apps.Children)
-            child.Width = cell;
+        var room = (Width - 2 * (Side + GlassPill.SidePadding)) / _size.ScaleX - 2 * DividerWidth - _left.ActualWidth - _right.ActualWidth;
+        _fit.ScaleX = _fit.ScaleY = Math.Clamp(room / (_apps.Children.Count * Cell), 0.3, 1);
     }
 
-    private Border AppButton(TaskbarApp app, bool active)
+    /// <summary>An app: its icon on a squircle plate that rises under the mouse, and a mark while it runs.</summary>
+    private sealed class AppButton : Grid
     {
-        var icon = new Image { Source = TaskbarApps.Icon(app), Margin = new Thickness(3), MaxWidth = 32, MaxHeight = 32, RenderTransformOrigin = new Point(0.5, 0.5) };
-        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-        var mark = new Rectangle
+        private readonly Image _icon = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        private readonly Path _plate = new() { Data = IconPlate.Shape(Plate) };
+        private readonly TranslateTransform _lift = new();
+        private readonly Rectangle _mark = new() { Height = 3.5, RadiusX = 1.75, RadiusY = 1.75, VerticalAlignment = VerticalAlignment.Bottom };
+        private TaskbarApp _app = null!;
+
+        public AppButton(TaskbarWindow owner)
         {
-            Width = active ? 16 : app.Windows.Count > 1 ? 10 : 5,
-            Height = 3.5,
-            RadiusX = 1.75,
-            RadiusY = 1.75,
-            Opacity = active ? 1 : 0.6,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 0, 1),
-            Visibility = app.Windows.Count > 0 ? Visibility.Visible : Visibility.Hidden,
-        };
-        mark.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding { Path = new PropertyPath(TextElement.ForegroundProperty), Source = _dock });
-        var button = Button(new Grid { Children = { icon, mark } }, app.Name, () => Click(app));
-        button.MouseUp += (_, e) =>
+            (Width, Height) = (Cell, 52);
+            Background = Brushes.Transparent; // the whole cell takes the mouse, and it stays put while the icon rises
+            RenderOptions.SetBitmapScalingMode(_icon, BitmapScalingMode.HighQuality);
+            _mark.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding { Path = new PropertyPath(TextElement.ForegroundProperty), Source = owner._dock });
+            Children.Add(new Grid
+            {
+                Width = Plate,
+                Height = Plate,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 5, 0, 0),
+                RenderTransform = _lift,
+                Children = { _plate, _icon },
+            });
+            Children.Add(_mark);
+            MouseEnter += (_, _) => Rise(-Lift);
+            MouseLeave += (_, _) => Rise(0);
+            MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                owner.Click(_app);
+            };
+            MouseUp += (_, e) =>
+            {
+                if (e.ChangedButton == MouseButton.Middle)
+                    _app.Launch();
+            };
+            MouseRightButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                owner.ShowMenu(menu => FillAppMenu(menu, _app));
+            };
+        }
+
+        public void Show(TaskbarApp app, bool active)
         {
-            if (e.ChangedButton == MouseButton.Middle)
-                app.Launch();
-        };
-        button.MouseRightButtonUp += (_, e) =>
+            _app = app;
+            ToolTip = app.Name;
+            _icon.Source = TaskbarApps.Icon(app);
+            _mark.Width = active ? 16 : app.Windows.Count > 1 ? 10 : 5;
+            _mark.Opacity = active ? 1 : 0.6;
+            _mark.Visibility = app.Windows.Count > 0 ? Visibility.Visible : Visibility.Hidden;
+            UpdatePlate();
+        }
+
+        public void UpdatePlate()
         {
-            e.Handled = true;
-            ShowMenu(menu => FillAppMenu(menu, app));
-        };
-        return button;
+            _plate.Fill = IconPlate.Fill(_icon.Source);
+            _icon.Width = _icon.Height = _plate.Fill is null ? 34 : 28;
+        }
+
+        private void Rise(double to)
+        {
+            if (!SystemParameters.ClientAreaAnimation)
+                _lift.Y = to;
+            else
+                _lift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(to < 0 ? 170 : 240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }
     }
 
     private void Click(TaskbarApp app)

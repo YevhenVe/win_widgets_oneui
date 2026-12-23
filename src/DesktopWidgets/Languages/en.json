@@ -67,7 +67,20 @@
     "TaskbarNotifications": "Notifications",
     "TaskbarClose": "Close window",
     "TaskbarCloseAll": "Close all windows",
-    "TaskbarTray": "Notification icons (Windows taskbar)",
-    "TaskbarSettings": "PillsWidgets settings"
+    "TaskbarTray": "Hidden icons",
+    "TaskbarSettings": "PillsWidgets settings",
+    "TaskbarOn": "Use instead of the Windows taskbar",
+    "TaskbarSize": "Size: {0}",
+    "TaskbarMargin": "Bottom margin: {0}",
+    "PlateHeader": "Icon background",
+    "PlateOff": "None",
+    "PlateWhite": "White",
+    "PlateDark": "Dark",
+    "PlateAccent": "Windows accent color",
+    "PlateIcon": "Match each icon",
+    "PlateCustom": "Custom color",
+    "PlateHue": "Color: {0}°",
+    "PlateLightness": "Lightness: {0}%",
+    "PlateOpacity": "Opacity: {0}%"
   }
 }

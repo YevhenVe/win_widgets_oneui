@@ -1,44 +1,111 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Automation;
 
 namespace DesktopWidgets;
 
 /// <summary>
-/// Hides the Windows taskbar while the demo taskbar stands in for it. The window is only hidden: Explorer keeps
-/// running and keeps the space reserved, so no window or desktop icon moves. It is marked while hidden, so
-/// whichever process is left after a fault can tell it has to be shown again, and one hidden by another tool is
-/// left alone. An Explorer restart or a sign-out brings it back too.
+/// Makes the Windows taskbar invisible and click-through while the demo taskbar stands in for it. It is not really
+/// hidden: Explorer keeps the space reserved, so no window or desktop icon moves, and its buttons still work, which
+/// is how the hidden notification icons are opened. The window is marked meanwhile, so whichever process is left
+/// after a fault can bring it back. An Explorer restart or a sign-out does so too.
 /// </summary>
 internal static class WindowsTaskbar
 {
-    private const string Mark = "PillsWidgets.Hidden";
+    private const string Mark = "PillsWidgets.Hidden"; // holds the window's own style + 1
+    private const long Layered = 0x80000, Transparent = 0x20;
 
-    /// <summary>Hides it, also when Explorer has shown it again.</summary>
+    /// <summary>Makes it invisible, also when Explorer has reset it.</summary>
     public static void Hide()
     {
-        var tray = Native.FindWindow("Shell_TrayWnd", null);
-        if (tray == IntPtr.Zero || !Native.IsWindowVisible(tray))
+        var tray = Tray;
+        if (tray == IntPtr.Zero)
             return;
-        SetProp(tray, Mark, new IntPtr(1));
-        ShowWindowAsync(tray, 0); // SW_HIDE
+        var style = Native.GetWindowLongPtr(tray, Native.GWL_EXSTYLE).ToInt64();
+        if ((style & (Layered | Transparent)) == (Layered | Transparent) && GetProp(tray, Mark) != IntPtr.Zero)
+            return;
+        if (GetProp(tray, Mark) == IntPtr.Zero)
+            SetProp(tray, Mark, new IntPtr(style + 1));
+        Native.SetWindowLongPtr(tray, Native.GWL_EXSTYLE, new IntPtr(style | Layered | Transparent));
+        SetLayeredWindowAttributes(tray, 0, 0, LWA_ALPHA);
     }
 
-    /// <summary>Shows it again if <see cref="Hide"/> hid it.</summary>
+    /// <summary>Brings it back if <see cref="Hide"/> hid it.</summary>
     public static void Restore()
     {
-        var tray = Native.FindWindow("Shell_TrayWnd", null);
-        if (tray == IntPtr.Zero || GetProp(tray, Mark) == IntPtr.Zero)
+        var tray = Tray;
+        if (tray == IntPtr.Zero || GetProp(tray, Mark) is var mark && mark == IntPtr.Zero)
             return;
         RemoveProp(tray, Mark);
+        SetLayeredWindowAttributes(tray, 0, 255, LWA_ALPHA);
+        var own = mark.ToInt64() - 1;
+        var style = Native.GetWindowLongPtr(tray, Native.GWL_EXSTYLE).ToInt64();
+        Native.SetWindowLongPtr(tray, Native.GWL_EXSTYLE, new IntPtr(style & ~(Layered | Transparent) | own & (Layered | Transparent)));
         ShowWindowAsync(tray, 8); // SW_SHOWNA
     }
 
-    /// <summary>The overflow panel with the hidden notification icons is open.</summary>
-    public static bool OverflowOpen()
+    private static IntPtr Tray => Native.FindWindow("Shell_TrayWnd", null);
+
+    private static int _opening;
+
+    /// <summary>
+    /// Opens or closes Windows' own panel of hidden notification icons by pressing its arrow, and puts the panel
+    /// above <paramref name="anchor"/> (screen pixels). Works in the background: Explorer can take a moment.
+    /// </summary>
+    public static void ToggleHiddenIcons(Native.RECT anchor, int gap)
     {
-        var overflow = Native.FindWindow("TopLevelWindowForOverflowXamlIsland", null);
-        return overflow != IntPtr.Zero && Native.IsWindowVisible(overflow) && !Native.IsCloaked(overflow);
+        if (Interlocked.Exchange(ref _opening, 1) == 1)
+            return;
+        Task.Run(() =>
+        {
+            try
+            {
+                var wasOpen = Overflow() != IntPtr.Zero;
+                // The arrow is the first button of the notification area; its name depends on the Windows language.
+                var arrow = AutomationElement.FromHandle(Tray)
+                    .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.NormalButton"))
+                    .Cast<AutomationElement>().OrderBy(e => e.Current.BoundingRectangle.X).FirstOrDefault();
+                if (arrow is null || arrow.Current.AutomationId != "SystemTrayIcon" || !arrow.TryGetCurrentPattern(InvokePattern.Pattern, out var press))
+                    return;
+                ((InvokePattern)press).Invoke();
+                if (wasOpen)
+                    return;
+                for (var i = 0; i < 150; i++, Thread.Sleep(10))
+                {
+                    var panel = Overflow();
+                    if (panel == IntPtr.Zero || !Native.GetWindowRect(panel, out var r) || r.Right - r.Left < 20)
+                        continue;
+                    int w = r.Right - r.Left, h = r.Bottom - r.Top;
+                    var x = Math.Max(0, (anchor.Left + anchor.Right - w) / 2);
+                    Native.SetWindowPos(panel, IntPtr.Zero, x, anchor.Top - gap - h, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+                    Native.SetForegroundWindow(panel); // so a click elsewhere closes it
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                // Explorer is restarting, or has no such button.
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _opening, 0);
+            }
+        });
     }
+
+    private static IntPtr Overflow()
+    {
+        var panel = Native.FindWindow("TopLevelWindowForOverflowXamlIsland", null);
+        return panel != IntPtr.Zero && Native.IsWindowVisible(panel) && !Native.IsCloaked(panel) ? panel : IntPtr.Zero;
+    }
+
+    private const uint LWA_ALPHA = 2;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindowAsync(IntPtr hwnd, int command);

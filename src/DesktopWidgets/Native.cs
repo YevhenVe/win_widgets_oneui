@@ -213,6 +213,24 @@ internal static class Native
     [DllImport("user32.dll")]
     private static extern bool IsZoomed(IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    /// <summary>A window of Windows itself: search, Start, the panels, the lock screen. Some span the whole screen, mostly see-through.</summary>
+    private static bool IsShell(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out var pid);
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+            return process.ProcessName is "explorer" or "SearchHost" or "SearchApp" or "StartMenuExperienceHost" or "ShellExperienceHost" or "ShellHost" or "TextInputHost" or "LockApp" or "Widgets";
+        }
+        catch (Exception)
+        {
+            return false; // it has just closed
+        }
+    }
+
     /// <summary>
     /// Whether the window fills its whole monitor (a game, a video) and that is where <paramref name="area"/> is.
     /// Not the desktop, maximized windows, or Windows' own screens such as Start and Task view.
@@ -221,7 +239,7 @@ internal static class Native
     {
         if (hwnd == IntPtr.Zero || IsZoomed(hwnd) || !GetWindowRect(hwnd, out var w))
             return false;
-        if (ClassName(hwnd) is "Progman" or "WorkerW" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow" or "Shell_TrayWnd")
+        if (ClassName(hwnd) is "Progman" or "WorkerW" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow" or "Shell_TrayWnd" || IsShell(hwnd))
             return false;
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ref info);

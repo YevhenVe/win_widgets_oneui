@@ -223,6 +223,19 @@ public static class Strings
     // Demo taskbar
     public static string TaskbarDemo => S();
     public static string TaskbarTurnOff => S();
+    public static string TaskbarOn => S();
+    public static string TaskbarSize(int value) => F("TaskbarSize", value);
+    public static string TaskbarMargin(int value) => F("TaskbarMargin", value);
+    public static string PlateHeader => S();
+    public static string PlateOff => S();
+    public static string PlateWhite => S();
+    public static string PlateDark => S();
+    public static string PlateAccent => S();
+    public static string PlateIcon => S();
+    public static string PlateCustom => S();
+    public static string PlateHue(int value) => F("PlateHue", value);
+    public static string PlateLightness(int value) => F("PlateLightness", value);
+    public static string PlateOpacity(int value) => F("PlateOpacity", value);
     public static string TaskbarTray => S();
     public static string TaskbarSettings => S();
     public static string TaskbarStart => S();
