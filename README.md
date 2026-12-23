@@ -16,11 +16,13 @@ Samsung One UI–style clock and weather widgets for the Windows 11 desktop: fro
 - **Move and scale**: drag to move, <kbd>Ctrl</kbd> + mouse wheel to resize (50–300 %). Positions and sizes are remembered.
 - **Tint**: one slider from black 50 % through fully transparent (default) to white 50 %.
 - **Menus** follow the Windows light or dark mode.
-- **Text colour**: picked automatically for the tinted background, or set to dark or white manually.
-- **Languages**: English and Ukrainian (Українська) built in, switched live from the tray; the date follows the chosen language. More languages can be added as files (see [Languages](#languages)).
+- **Text color**: picked automatically for the tinted background, or set to dark or white manually.
+- **Languages**: English and Ukrainian (Українська) built in, switched live in the settings; the date follows the chosen language. More languages can be added as files (see [Languages](#languages)).
 - **Start with Windows** three ways: a Startup folder shortcut, the registry Run key or Task Scheduler. If one doesn't work on your PC (some antivirus programs block one of them), pick another.
-- **Updates itself**: checks GitHub for a new release every 12 hours, shows a small card when there is one, and installs it in a few seconds with one click (the download is checked against its SHA-256). Can be turned off under **Updates** in the tray menu.
-- **Lightweight**: about 0 % CPU and ~45 MB RAM while idle.
+- **Updates itself**: checks GitHub for a new release every 12 hours, shows a small card when there is one, and installs it in a few seconds with one click (the download is checked against its SHA-256). Can be turned off in the settings under **General**.
+- **Settings window** in the style of Windows 11: click the tray icon.
+- **Own taskbar (beta)**, off by default: a dock with the look of the widgets in place of the Windows taskbar, with your pinned and running apps, notification icons, quick settings and the calendar. See [Own taskbar](#own-taskbar-beta).
+- **Lightweight**: about 0 % CPU and ~45 MB RAM while idle (the own taskbar, when on, is a second process with memory of its own).
 
 ## Install
 
@@ -39,13 +41,25 @@ Samsung One UI–style clock and weather widgets for the Windows 11 desktop: fro
 | Click the clock | Open the calendar (arrows or wheel: change month, click the title: back to today, Esc or click elsewhere: close) |
 | Click the weather widget | Open the Windows Weather app (weather.com if it is not installed) |
 | Right-click a widget | Clock: text size, short format. Weather: refresh, set location. All: scale, lock position, remove widget |
-| Tray icon | Add clock / weather, background (blur, tint, roundness, squircle corners, liquid glass, text colour), refresh background, widget shadow, language, weather location, Fahrenheit, start with Windows (off / shortcut / registry / Task Scheduler), updates (check now, check automatically), about, exit |
+| Click the tray icon | Open the settings: language, start with Windows, updates, widgets, background and shape, weather location, own taskbar |
+| Right-click the tray icon | Settings, add clock / weather, refresh background, own taskbar on or off, exit |
 
 Settings are stored in `%LOCALAPPDATA%\DesktopWidgets\settings.json`.
 
+## Own taskbar (beta)
+
+Turn it on in the settings under **Taskbar**. The Windows taskbar is hidden while it is on and comes back when you turn it off or exit the app.
+
+- Drag app icons to reorder them; drag a running app to the left of the line to pin it. Drag notification icons between the dock and the panel above the arrow.
+- Right-click the dock for Task Manager, **Lock icons** and the settings; right-click an app to pin or unpin it or close its windows.
+- Size, bottom margin, which buttons are shown, the background of the icons and the animation are in the settings. A higher frame rate looks smoother and costs more CPU.
+- Good to know: it is on the main monitor only, there are no window thumbnails or badges yet, and a few programs don't send their notification icon again until they restart. Right-click the arrow to open the hidden icons of Windows itself.
+
+If something goes wrong, exit the app from the tray menu or start it again: both bring the Windows taskbar back.
+
 ## Languages
 
-Each language is a JSON file in a `languages` folder next to `DesktopWidgets.exe`. The tray menu lists every file it finds there, each under its own `name`; new files show up the next time you open the menu. English and Ukrainian are also built into the exe, so the app works without the folder, and a file with the same code (`en.json`, `uk.json`) replaces the built-in text.
+Each language is a JSON file in a `languages` folder next to `DesktopWidgets.exe`. The settings list every file found there, each under its own `name`; new files show up the next time you open the **General** page. English and Ukrainian are also built into the exe, so the app works without the folder, and a file with the same code (`en.json`, `uk.json`) replaces the built-in text.
 
 To add a language, copy `en.json` to a new file named after the language code (e.g. `pl.json`) and translate it:
 
@@ -61,7 +75,7 @@ To add a language, copy `en.json` to a new file named after the language code (e
 }
 ```
 
-- `name`: how the language appears in the menu.
+- `name`: how the language appears in the settings.
 - `culture`: used for the day and month names on the clock and in the calendar, and for city names in the weather.
 - `{0}`: where the app puts a number or name; keep it in the translation.
 - Strings you leave out are shown in English; a file that isn't valid JSON is skipped.
@@ -104,6 +118,10 @@ Don't add `EnableCompressionInSingleFile`: the compressed assemblies get unpacke
 | `WeatherWidget.cs`, `WeatherService.cs`, `WeatherIcons.cs` | Weather data, location and icons |
 | `Backdrop.cs` | Wallpaper composition and blur |
 | `TrayIcon.cs` | Notification-area icon and menu |
+| `SettingsWindow.cs`, `SettingsPages.cs`, `SettingsControls.xaml` | Settings window |
+| `CardWindow.cs`, `CalendarWindow.cs` | Card that grows out of what was clicked; the calendar |
+| `TaskbarHost.cs`, `TaskbarWindow.cs`, `TaskbarTray.cs`, `TaskbarApps.cs` | Own taskbar: its process, the dock, notification icons, apps |
+| `TrayArea.cs`, `DockSpace.cs`, `WindowsTaskbar.cs` | Receiving notification icons, room for maximized windows, hiding the Windows taskbar |
 | `Settings.cs` | JSON settings |
 
 ## Credits

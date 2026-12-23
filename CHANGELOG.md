@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 — 2026-12-23
+
+### New
+- Settings window: pages on the left, cards on the right, every change applied at once. It has everything the tray menu had, plus scale, text size, short format and lock for each widget. Click the tray icon to open it; a right click now shows a short menu. It follows the Windows light or dark mode and accent color.
+- Own taskbar (beta), off by default: a dock in the style of the widgets in place of the Windows taskbar, with the same glass, tint and corners. It has Start, search, Task view, your apps (pinned ones are taken over from Windows; drag to reorder or pin), notification icons, Wi-Fi, quick settings, notifications and the clock with the calendar. Size, bottom margin, buttons, the squircle behind each icon and the hover animation (height, frame rate, on or off) can be set, maximized windows make room for it, and icons can be locked in place. It runs as a separate process, so a fault there leaves the widgets alone; turning it off brings the Windows taskbar back. It is shown on the main monitor only.
+
+### Changed
+- About is a page of the settings window.
+
 ## 1.2.0 — 2026-12-07
 
 ### New

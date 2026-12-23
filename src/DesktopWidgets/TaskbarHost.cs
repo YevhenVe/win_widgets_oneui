@@ -26,6 +26,8 @@ internal static class TaskbarHost
     {
         if (_process is not null)
             return;
+        // Kept: both events come on other threads, also while the app is closing, when App.Instance is gone.
+        var dispatcher = App.Instance.Dispatcher;
         try
         {
             var process = new Process
@@ -41,7 +43,7 @@ internal static class TaskbarHost
                 },
                 EnableRaisingEvents = true,
             };
-            process.Exited += (_, _) => App.Instance.Dispatcher.InvokeAsync(() =>
+            process.Exited += (_, _) => dispatcher.InvokeAsync(() =>
             {
                 if (_process != process)
                     return; // stopped from here
@@ -54,7 +56,7 @@ internal static class TaskbarHost
             process.OutputDataReceived += (_, args) =>
             {
                 if (args.Data is { Length: > 0 } line)
-                    App.Instance.Dispatcher.InvokeAsync(() => Keep(line));
+                    dispatcher.InvokeAsync(() => Keep(line));
             };
             process.Start();
             process.BeginOutputReadLine();
