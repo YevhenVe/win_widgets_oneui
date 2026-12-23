@@ -187,6 +187,9 @@ public sealed class TrayIcon : IDisposable
         var (size, margin) = TaskbarWindow.Metrics();
         root.Items.Add(SliderItem(TaskbarWindow.MinSize, TaskbarWindow.MaxSize, size, Strings.TaskbarSize, v => app.SetTaskbar(s => s.TaskbarSize = v)));
         root.Items.Add(SliderItem(0, TaskbarWindow.MaxMargin, margin, Strings.TaskbarMargin, v => app.SetTaskbar(s => s.TaskbarMargin = v)));
+        var reserve = new MenuItem { Header = Strings.TaskbarReserve, IsCheckable = true, IsChecked = settings.TaskbarReserve, StaysOpenOnClick = true };
+        reserve.Click += (_, _) => app.SetTaskbar(s => s.TaskbarReserve = reserve.IsChecked);
+        root.Items.Add(reserve);
         root.Items.Add(new Separator());
         root.Items.Add(new MenuItem { Header = Strings.PlateHeader, IsEnabled = false });
         var choices = new System.Collections.Generic.List<(PlateColor Color, MenuItem Item)>();

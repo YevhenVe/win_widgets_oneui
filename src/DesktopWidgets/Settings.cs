@@ -76,6 +76,7 @@ public sealed class AppSettings
     public bool TaskbarDemo { get; set; } // the demo taskbar (TaskbarWindow.cs), in its own process
     public int? TaskbarSize { get; set; } // the dock's height; null: fitted to the Windows taskbar's space
     public int? TaskbarMargin { get; set; } // from the bottom of the screen; null: centred in that space
+    public bool TaskbarReserve { get; set; } = true; // maximized windows end above the dock and follow its size
     public PlateColor PlateColor { get; set; } = PlateColor.White; // the squircle under each dock icon
     public int PlateHue { get; set; } = 210; // PlateColor.Custom, 0 .. 360
     public int PlateLightness { get; set; } = 80; // PlateColor.Custom, 0 (black) .. 100 % (white)
@@ -88,7 +89,7 @@ public sealed class AppSettings
 
 public static class SettingsStore
 {
-    private static readonly string Dir =
+    internal static readonly string Dir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopWidgets");
 
     private static readonly string FilePath = Path.Combine(Dir, "settings.json");

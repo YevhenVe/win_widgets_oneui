@@ -226,6 +226,7 @@ public static class Strings
     public static string TaskbarOn => S();
     public static string TaskbarSize(int value) => F("TaskbarSize", value);
     public static string TaskbarMargin(int value) => F("TaskbarMargin", value);
+    public static string TaskbarReserve => S();
     public static string PlateHeader => S();
     public static string PlateOff => S();
     public static string PlateWhite => S();

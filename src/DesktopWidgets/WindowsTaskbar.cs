@@ -36,6 +36,7 @@ internal static class WindowsTaskbar
     /// <summary>Brings it back if <see cref="Hide"/> hid it.</summary>
     public static void Restore()
     {
+        DockSpace.RestoreTaskbar();
         var tray = Tray;
         if (tray == IntPtr.Zero || GetProp(tray, Mark) is var mark && mark == IntPtr.Zero)
             return;
@@ -45,6 +46,14 @@ internal static class WindowsTaskbar
         var style = Native.GetWindowLongPtr(tray, Native.GWL_EXSTYLE).ToInt64();
         Native.SetWindowLongPtr(tray, Native.GWL_EXSTYLE, new IntPtr(style & ~(Layered | Transparent) | own & (Layered | Transparent)));
         ShowWindowAsync(tray, 8); // SW_SHOWNA
+    }
+
+    /// <summary>Its height when it lies along the bottom of the main monitor, shown or not; else null.</summary>
+    public static double? Height()
+    {
+        if (!Native.GetWindowRect(Tray, out var r) || r.Right - r.Left <= r.Bottom - r.Top || r.Top <= 0)
+            return null;
+        return (r.Bottom - r.Top) * System.Windows.SystemParameters.PrimaryScreenHeight / Native.PrimaryMonitor().Bottom;
     }
 
     private static IntPtr Tray => Native.FindWindow("Shell_TrayWnd", null);
@@ -64,6 +73,9 @@ internal static class WindowsTaskbar
             try
             {
                 var wasOpen = Overflow() != IntPtr.Zero;
+                SlideIn();
+                if (wasOpen && Overflow() == IntPtr.Zero)
+                    return; // that closed it
                 // The arrow is the first button of the notification area; its name depends on the Windows language.
                 var arrow = AutomationElement.FromHandle(Tray)
                     .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.NormalButton"))
@@ -94,6 +106,22 @@ internal static class WindowsTaskbar
                 Interlocked.Exchange(ref _opening, 0);
             }
         });
+    }
+
+    /// <summary>
+    /// While it hides by itself (see DockSpace) it has no buttons to press. Win+B makes Explorer slide it in, still
+    /// invisible; it leaves again on its own.
+    /// </summary>
+    private static void SlideIn()
+    {
+        var bottom = Native.PrimaryMonitor().Bottom;
+        bool Away() => Native.GetWindowRect(Tray, out var r) && r.Top < bottom + 1 && r.Bottom > bottom + 1;
+        if (!Away())
+            return;
+        TaskbarWindow.Keys(0x5B, 'B');
+        for (var i = 0; i < 100 && Away(); i++)
+            Thread.Sleep(10);
+        Thread.Sleep(60);
     }
 
     private static IntPtr Overflow()

@@ -81,6 +81,7 @@
     "PlateCustom": "Custom color",
     "PlateHue": "Color: {0}°",
     "PlateLightness": "Lightness: {0}%",
-    "PlateOpacity": "Opacity: {0}%"
+    "PlateOpacity": "Opacity: {0}%",
+    "TaskbarReserve": "Maximized windows make room for it"
   }
 }

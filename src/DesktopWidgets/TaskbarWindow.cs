@@ -46,6 +46,7 @@ internal sealed class TaskbarWindow : Window
     private readonly ScaleTransform _size = new(1, 1), _fit = new(1, 1);
     private readonly Dictionary<string, AppButton> _buttons = new();
     private readonly Border _arrow;
+    private readonly DockSpace _space;
     private bool _shown = true, _live;
     private int _captureTicks, _captureVersion;
     private LiquidGlass.Source? _behind; // the last capture, for the glass over a window
@@ -87,7 +88,7 @@ internal sealed class TaskbarWindow : Window
             ShowMenu(menu =>
             {
                 Item(menu, Strings.TaskbarSettings, OpenWidgetsMenu);
-                    menu.Items.Add(new Separator());
+                menu.Items.Add(new Separator());
                 Item(menu, Strings.TaskbarTurnOff, () => Application.Current.Shutdown());
             });
         };
@@ -95,6 +96,7 @@ internal sealed class TaskbarWindow : Window
         _left.SizeChanged += (_, _) => FitApps();
         _right.SizeChanged += (_, _) => FitApps();
         Content = _bar;
+        _space = new DockSpace(SpaceTop);
         Place();
 
         UpdateClock();
@@ -115,6 +117,7 @@ internal sealed class TaskbarWindow : Window
         {
             _tick.Stop();
             _refresh.Stop();
+            _space.Dispose();
             WindowsTaskbar.Restore();
             foreach (var hook in _hooks)
                 Native.UnhookWinEvent(hook);
@@ -147,14 +150,13 @@ internal sealed class TaskbarWindow : Window
     }
 
     /// <summary>
-    /// The dock's height and its distance from the bottom of the screen: as set, or fitted to the strip Windows
-    /// keeps free for its taskbar.
+    /// The dock's height and its distance from the bottom of the screen: as set, or fitted to the
+    /// Windows taskbar's height.
     /// </summary>
     public static (int Size, int Margin) Metrics()
     {
-        var strip = SystemParameters.PrimaryScreenHeight - SystemParameters.WorkArea.Bottom;
-        if (strip < MinSize)
-            strip = NaturalHeight + 24; // the taskbar hides by itself, or is on another side
+        // Not from the work area: that follows the dock itself.
+        var strip = Math.Max(MinSize, WindowsTaskbar.Height() ?? NaturalHeight + 24);
         var size = SettingsStore.Current.TaskbarSize ?? (int)Math.Clamp(strip - 10, MinSize, NaturalHeight);
         var margin = SettingsStore.Current.TaskbarMargin ?? (int)Math.Max(2, (strip - size) / 2);
         return (Math.Clamp(size, MinSize, MaxSize), Math.Clamp(margin, 0, MaxMargin));
@@ -169,6 +171,17 @@ internal sealed class TaskbarWindow : Window
         (Width, Height) = (SystemParameters.PrimaryScreenWidth, Shadow + size + margin);
         (Left, Top) = (0, SystemParameters.PrimaryScreenHeight - Height);
         FitApps();
+        _space.Update();
+    }
+
+    /// <summary>Where maximized windows end: as far above the dock as it is from the screen edge, within reason.</summary>
+    private int? SpaceTop()
+    {
+        if (!SettingsStore.Current.TaskbarReserve)
+            return null;
+        var (size, margin) = Metrics();
+        var screen = Native.PrimaryMonitor().Bottom;
+        return screen - (int)Math.Round((size + margin + Math.Clamp(margin, 4, 12)) * screen / SystemParameters.PrimaryScreenHeight);
     }
 
     private void OnDisplayChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
@@ -558,7 +571,7 @@ internal sealed class TaskbarWindow : Window
     private const byte VK_LWIN = 0x5B, VK_TAB = 0x09;
 
     /// <summary>Presses a Windows shortcut: Start, search and the panels are Windows' own.</summary>
-    private static void Keys(params int[] keys)
+    internal static void Keys(params int[] keys)
     {
         foreach (var key in keys)
             keybd_event((byte)key, 0, key == VK_LWIN ? 1u : 0u, IntPtr.Zero);

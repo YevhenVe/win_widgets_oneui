@@ -210,6 +210,9 @@ internal static class Native
         return false;
     }
 
+    /// <summary>The main monitor in screen pixels.</summary>
+    public static RECT PrimaryMonitor() => new() { Right = GetSystemMetrics(0), Bottom = GetSystemMetrics(1) };
+
     [DllImport("user32.dll")]
     private static extern bool IsZoomed(IntPtr hWnd);
 

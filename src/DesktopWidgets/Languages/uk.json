@@ -81,6 +81,7 @@
     "PlateCustom": "Свій колір",
     "PlateHue": "Колір: {0}°",
     "PlateLightness": "Світлість: {0}%",
-    "PlateOpacity": "Непрозорість: {0}%"
+    "PlateOpacity": "Непрозорість: {0}%",
+    "TaskbarReserve": "Розгорнуті вікна звільняють місце"
   }
 }
