@@ -258,7 +258,10 @@ internal static class TaskbarApps
                 {
                     if (Native.BitmapPixels(bitmap, size, size) is not { } pixels || IsFramed(pixels, size))
                         continue;
-                    var image = BitmapSource.Create(size, size, 96, 96, PixelFormats.Pbgra32, null, pixels, size * 4);
+                    // Read the wrong way, half-transparent edge pixels come out too bright and the edge looks torn.
+                    var image = BitmapSource.Create(size, size, 96, 96, IsPremultiplied(pixels) ? PixelFormats.Pbgra32 : PixelFormats.Bgra32, null, pixels, size * 4);
+                    if (image.Format != PixelFormats.Pbgra32)
+                        image = new FormatConvertedBitmap(image, PixelFormats.Pbgra32, null, 0);
                     image.Freeze();
                     return image;
                 }
@@ -273,6 +276,17 @@ internal static class TaskbarApps
         {
             Marshal.ReleaseComObject(factory);
         }
+    }
+
+    /// <summary>Whether the colours are already multiplied by the alpha. Windows returns either kind; no colour can exceed the alpha then.</summary>
+    private static bool IsPremultiplied(byte[] pixels)
+    {
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            if (Math.Max(pixels[i], Math.Max(pixels[i + 1], pixels[i + 2])) > pixels[i + 3])
+                return false;
+        }
+        return true;
     }
 
     /// <summary>
