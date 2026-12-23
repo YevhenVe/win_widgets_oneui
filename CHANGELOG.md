@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 — 2026-12-23
+
+### Fixed
+- Own taskbar: app icons had torn, too bright edges.
+- Own taskbar: the calendar and the hidden icons panel opened with a jerk. They now move at the screen's own rate; the frame rate setting is for the icons and the dock.
+
 ## 1.3.0 — 2026-12-23
 
 ### New
