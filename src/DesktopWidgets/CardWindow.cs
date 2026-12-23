@@ -76,7 +76,6 @@ internal abstract class CardWindow : Window
     private bool _animating, _dismissing;
     private long _animStartTicks;
     private double _animFrom;
-    private double _lastFrame;
     private Native.RECT _animArea;             // screen pixels the animation covers (the pill and the card)
 
     // Where OnSourceInitialized put the window, in screen pixels. The window only gets there a little later,
@@ -192,7 +191,7 @@ internal abstract class CardWindow : Window
     private static bool InDock => SettingsStore.ReadOnly;
 
     private static bool AnimationsOn => SystemParameters.ClientAreaAnimation &&
-        (!InDock || SettingsStore.Current is { TaskbarAnimation: true, TaskbarFps: > 0 });
+        (!InDock || SettingsStore.Current.TaskbarAnimation);
 
     /// <summary>Opens with the animation, or just shows the card when animations are off.</summary>
     private void Open()
@@ -298,12 +297,9 @@ internal abstract class CardWindow : Window
     private void OnFrame(object? sender, EventArgs e)
     {
         if (_animStartTicks == 0)
-            (_animStartTicks, _lastFrame) = (DateTime.UtcNow.Ticks, -1);
+            _animStartTicks = DateTime.UtcNow.Ticks;
         var t = (DateTime.UtcNow.Ticks - _animStartTicks) / (double)TimeSpan.TicksPerSecond;
-        // The dock's frame rate; a little early is fine, or a screen of about that rate would skip every other frame.
-        if (InDock && t < (_dismissing ? CloseSeconds : OpenSeconds) && t - _lastFrame < 0.8 / Math.Max(1, SettingsStore.Current.TaskbarFps))
-            return;
-        _lastFrame = t;
+        // Every frame of the screen: the dock's frame rate is for its icons, and skipping frames here makes the card jerk.
         if (_dismissing)
         {
             var k = Math.Min(1, t / CloseSeconds);
