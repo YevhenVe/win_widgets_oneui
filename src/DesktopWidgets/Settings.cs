@@ -90,6 +90,14 @@ public sealed class AppSettings
     public List<string>? DockTray { get; set; } // notification icons shown in the dock; null: as Windows has them
     public bool TaskbarReserve { get; set; } = true; // maximized windows end above the dock and follow its size
     public bool TaskbarAnimation { get; set; } = true; // icons rise under the mouse and slide to a new place, the dock slides away
+    public int TaskbarLift { get; set; } = 8; // how far they rise, 0 .. TaskbarWindow.MaxLift
+    public int TaskbarFps { get; set; } = 60; // of those animations; 0: they jump without moving
+    public bool DockSearch { get; set; } = true; // the dock's buttons
+    public bool DockTaskView { get; set; } = true;
+    public bool DockSound { get; set; } = true;
+    public bool DockNetwork { get; set; } = true;
+    public bool DockQuickSettings { get; set; } = true;
+    public bool DockNotifications { get; set; } = true;
     public PlateColor PlateColor { get; set; } = PlateColor.White; // the squircle under each dock icon
     public int PlateHue { get; set; } = 210; // PlateColor.Custom, 0 .. 360
     public int PlateLightness { get; set; } = 80; // PlateColor.Custom, 0 (black) .. 100 % (white)

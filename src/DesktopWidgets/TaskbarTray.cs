@@ -47,9 +47,13 @@ internal sealed partial class TaskbarWindow
         return items.Where(i => _promoted[i.Key]).Select(i => i.Key).Distinct().ToList();
     }
 
+    /// <summary>The icons to show. The network has a button of its own, so Windows' icon for it would be a second one.</summary>
+    private List<TrayItem> TrayItems() =>
+        _area.Items().Where(i => !i.IsNetwork && (!i.IsSound || SettingsStore.Current.DockSound)).ToList();
+
     private void UpdateTray()
     {
-        var items = _area.Items();
+        var items = TrayItems();
         var keys = ShownKeys(items);
         var shown = items.Where(i => keys.Contains(i.Key)).OrderBy(i => keys.IndexOf(i.Key)).ToList();
         if (_trayDrag is { } drag && items.FirstOrDefault(i => i.Key == drag.Key) is { } moving)
@@ -181,7 +185,7 @@ internal sealed partial class TaskbarWindow
             return;
         _trayDrag = null;
         // The index counts the icons that are there now; those of programs not running keep their places around them.
-        var present = _area.Items().Select(i => i.Key).ToHashSet();
+        var present = TrayItems().Select(i => i.Key).ToHashSet();
         _trayShown!.Remove(drag.Key);
         if (drag.Index >= 0)
         {

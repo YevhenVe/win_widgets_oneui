@@ -120,6 +120,15 @@
     "TaskbarReserveHint": "Вони закінчуються над панеллю й змінюються разом з її розміром",
     "PlateCustomHint": "Для свого кольору",
     "TaskbarAnimation": "Анімація",
-    "TaskbarAnimationHint": "Іконки піднімаються під мишею й плавно зсуваються"
+    "TaskbarAnimationHint": "Іконки піднімаються під мишею й плавно зсуваються",
+    "DockButtonsHeader": "Кнопки",
+    "DockSound": "Звук",
+    "NetworkWiFi": "Wi-Fi",
+    "NetworkWired": "Ethernet",
+    "NetworkNone": "Немає з'єднання",
+    "TaskbarLift": "Висота: {0}",
+    "TaskbarLiftHint": "Наскільки іконки піднімаються під мишею",
+    "TaskbarFps": "Плавність: {0} FPS",
+    "TaskbarFpsHint": "Що більше, то більше навантаження на процесор. На 0 іконки перескакують одразу"
   }
 }

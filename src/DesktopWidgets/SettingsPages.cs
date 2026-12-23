@@ -177,7 +177,22 @@ public sealed partial class SettingsWindow
             SliderRow("\uE740", Strings.TaskbarSize, null, TaskbarWindow.MinSize, TaskbarWindow.MaxSize, () => TaskbarWindow.Metrics().Size, v => app.SetTaskbar(s => s.TaskbarSize = v)),
             SliderRow(null, Strings.TaskbarMargin, null, 0, TaskbarWindow.MaxMargin, () => TaskbarWindow.Metrics().Margin, v => app.SetTaskbar(s => s.TaskbarMargin = v)),
             SwitchRow(null, Strings.TaskbarReserve, Strings.TaskbarReserveHint, () => Settings.TaskbarReserve, on => app.SetTaskbar(s => s.TaskbarReserve = on))));
-        page.Children.Add(Card(SwitchRow("\uE945", Strings.TaskbarAnimation, Strings.TaskbarAnimationHint, () => Settings.TaskbarAnimation, on => app.SetTaskbar(s => s.TaskbarAnimation = on))));
+
+        UIElement ButtonRow(string glyph, string name, Func<bool> get, Action<AppSettings, bool> set) => SwitchRow(glyph, name, null, get, on => app.SetTaskbar(s => set(s, on)));
+        page.Children.Add(Header(Strings.DockButtonsHeader));
+        page.Children.Add(Card(
+            ButtonRow("\uE721", Strings.TaskbarSearch, () => Settings.DockSearch, (s, on) => s.DockSearch = on),
+            ButtonRow("\uE7C4", Strings.TaskbarTaskView, () => Settings.DockTaskView, (s, on) => s.DockTaskView = on),
+            ButtonRow("\uE767", Strings.DockSound, () => Settings.DockSound, (s, on) => s.DockSound = on),
+            ButtonRow("\uE701", Strings.NetworkWiFi, () => Settings.DockNetwork, (s, on) => s.DockNetwork = on),
+            ButtonRow("\uE9E9", Strings.TaskbarQuickSettings, () => Settings.DockQuickSettings, (s, on) => s.DockQuickSettings = on),
+            ButtonRow("\uEA8F", Strings.TaskbarNotifications, () => Settings.DockNotifications, (s, on) => s.DockNotifications = on)));
+
+        page.Children.Add(Header(Strings.TaskbarAnimation));
+        page.Children.Add(Card(
+            SwitchRow("\uE945", Strings.TaskbarAnimation, Strings.TaskbarAnimationHint, () => Settings.TaskbarAnimation, on => app.SetTaskbar(s => s.TaskbarAnimation = on)),
+            SliderRow(null, Strings.TaskbarLift, Strings.TaskbarLiftHint, 0, TaskbarWindow.MaxLift, () => Settings.TaskbarLift, v => app.SetTaskbar(s => s.TaskbarLift = v), enabled: () => Settings.TaskbarAnimation),
+            SliderRow(null, Strings.TaskbarFps, Strings.TaskbarFpsHint, 0, TaskbarWindow.MaxFps, () => Settings.TaskbarFps, v => app.SetTaskbar(s => s.TaskbarFps = v), enabled: () => Settings.TaskbarAnimation)));
 
         bool Custom() => Settings.PlateColor == PlateColor.Custom;
         page.Children.Add(Header(Strings.PlateHeader));

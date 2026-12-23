@@ -29,7 +29,9 @@ internal sealed class TrayItem
     public bool Hidden { get; set; } // by the program itself
 
     /// <summary>Windows' own volume, network and battery: shown unless hidden here, and they belong to the quick settings.</summary>
-    public bool IsSystem => Guid.ToString() is "7820ae73-23e3-4229-82c1-e41cb67d5b9c" or "7820ae74-23e3-4229-82c1-e41cb67d5b9c" or "7820ae75-23e3-4229-82c1-e41cb67d5b9c";
+    public bool IsSystem => IsSound || IsNetwork || Guid.ToString() == "7820ae75-23e3-4229-82c1-e41cb67d5b9c";
+    public bool IsSound => Guid.ToString() == "7820ae73-23e3-4229-82c1-e41cb67d5b9c";
+    public bool IsNetwork => Guid.ToString() == "7820ae74-23e3-4229-82c1-e41cb67d5b9c";
 }
 
 /// <summary>

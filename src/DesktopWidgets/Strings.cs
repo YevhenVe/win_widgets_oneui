@@ -255,6 +255,15 @@ public static class Strings
     public static string PlateCustomHint => S();
     public static string TaskbarAnimation => S();
     public static string TaskbarAnimationHint => S();
+    public static string DockButtonsHeader => S();
+    public static string DockSound => S();
+    public static string NetworkWiFi => S();
+    public static string NetworkWired => S();
+    public static string NetworkNone => S();
+    public static string TaskbarLift(int value) => F("TaskbarLift", value);
+    public static string TaskbarLiftHint => S();
+    public static string TaskbarFps(int value) => F("TaskbarFps", value);
+    public static string TaskbarFpsHint => S();
 
     // Demo taskbar
     public static string TaskbarDemo => S();

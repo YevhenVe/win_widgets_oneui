@@ -120,6 +120,15 @@
     "TaskbarReserveHint": "They end above the taskbar and follow its size",
     "PlateCustomHint": "For your own color",
     "TaskbarAnimation": "Animation",
-    "TaskbarAnimationHint": "Icons rise under the mouse and slide when moved"
+    "TaskbarAnimationHint": "Icons rise under the mouse and slide when moved",
+    "DockButtonsHeader": "Buttons",
+    "DockSound": "Sound",
+    "NetworkWiFi": "Wi-Fi",
+    "NetworkWired": "Ethernet",
+    "NetworkNone": "No connection",
+    "TaskbarLift": "Height: {0}",
+    "TaskbarLiftHint": "How far icons rise under the mouse",
+    "TaskbarFps": "Smoothness: {0} FPS",
+    "TaskbarFpsHint": "The higher, the more load on the processor. At 0 icons jump at once"
   }
 }

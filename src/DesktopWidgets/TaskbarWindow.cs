@@ -27,7 +27,8 @@ internal sealed partial class TaskbarWindow : Window
     private const double NaturalHeight = 56; // the dock is laid out at this height and scaled to the chosen one
     private const double Side = 10;     // from the left and right screen edges
     private const double Shadow = 20;   // transparent room above for the drop shadow
-    private const double Cell = 48, Plate = 40, Lift = 8;
+    private const double Cell = 48, Plate = 40;
+    public const int MaxLift = 40, MaxFps = 120;
     private static readonly FontFamily Glyphs = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     private readonly Grid _bar = new();
@@ -45,7 +46,8 @@ internal sealed partial class TaskbarWindow : Window
     private IntPtr _hwnd;
     private readonly ScaleTransform _size = new(1, 1), _fit = new(1, 1);
     private readonly Dictionary<string, AppButton> _buttons = new();
-    private readonly Border _arrow;
+    private readonly Border _arrow, _search, _taskView, _network, _quickSettings, _notifications;
+    private readonly DockNetwork _connection;
     private readonly DockSpace _space;
     private bool _shown = true, _live;
     private int _captureTicks, _captureVersion;
@@ -70,7 +72,9 @@ internal sealed partial class TaskbarWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
 
-        _left = Row(StartButton(), Glyph("\uE721", Strings.TaskbarSearch, () => Keys(VK_LWIN, 'S')), Glyph("\uE7C4", Strings.TaskbarTaskView, () => Keys(VK_LWIN, VK_TAB)));
+        _search = Glyph("\uE721", Strings.TaskbarSearch, () => Keys(VK_LWIN, 'S'));
+        _taskView = Glyph("\uE7C4", Strings.TaskbarTaskView, () => Keys(VK_LWIN, VK_TAB));
+        _left = Row(StartButton(), _search, _taskView);
         var clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), Children = { _time, _date } };
         _clock = Button(clock, null, ToggleCalendar);
         _arrow = Glyph("\uE70E", Strings.TaskbarTray, ToggleTrayPanel);
@@ -79,12 +83,12 @@ internal sealed partial class TaskbarWindow : Window
             e.Handled = true;
             ShowMenu(menu => Item(menu, Strings.TrayWindows, OpenWindowsIcons));
         };
-        _right = Row(
-            _arrow,
-            _tray,
-            Glyph("\uE9E9", Strings.TaskbarQuickSettings, () => Keys(VK_LWIN, 'A')),
-            Glyph("\uEA8F", Strings.TaskbarNotifications, () => Keys(VK_LWIN, 'N')),
-            _clock);
+        _network = Glyph("\uE701", Strings.NetworkWiFi, OpenNetworks);
+        _quickSettings = Glyph("\uE9E9", Strings.TaskbarQuickSettings, () => Keys(VK_LWIN, 'A'));
+        _notifications = Glyph("\uEA8F", Strings.TaskbarNotifications, () => Keys(VK_LWIN, 'N'));
+        _right = Row(_arrow, _tray, _network, _quickSettings, _notifications, _clock);
+        ShowButtons();
+        _connection = new DockNetwork(kind => Dispatcher.InvokeAsync(() => ShowNetwork(kind)));
         _apps.LayoutTransform = _fit;
         var row = Row(_left, Divider(), _apps, Divider(), _right);
         row.LayoutTransform = _size;
@@ -129,6 +133,7 @@ internal sealed partial class TaskbarWindow : Window
             _refresh.Stop();
             _panel?.Close();
             _area.Dispose();
+            _connection.Dispose();
             _space.Dispose();
             WindowsTaskbar.Restore();
             foreach (var hook in _hooks)
@@ -197,8 +202,10 @@ internal sealed partial class TaskbarWindow : Window
         var (size, margin) = Metrics();
         _dock.Height = size;
         _size.ScaleX = _size.ScaleY = size / NaturalHeight;
-        _bar.Margin = new Thickness(Side, Shadow, Side, margin);
-        (Width, Height) = (SystemParameters.PrimaryScreenWidth, Shadow + size + margin);
+        // Room above the dock for its shadow and for a raised icon, which leaves the dock.
+        var above = Math.Max(Shadow, Math.Ceiling(Raised * _size.ScaleY) + 2);
+        _bar.Margin = new Thickness(Side, above, Side, margin);
+        (Width, Height) = (SystemParameters.PrimaryScreenWidth, above + size + margin);
         (Left, Top) = (0, SystemParameters.PrimaryScreenHeight - Height);
         FitApps();
         _space.Update();
@@ -225,6 +232,8 @@ internal sealed partial class TaskbarWindow : Window
     public void SettingsChanged()
     {
         UpdateClock();
+        ShowButtons();
+        UpdateTray();
         Place();
         foreach (var button in _buttons.Values)
             button.UpdatePlate();
@@ -313,7 +322,17 @@ internal sealed partial class TaskbarWindow : Window
     }
 
     /// <summary>Off in the dock's settings or in Windows itself.</summary>
-    private static bool Animated => SettingsStore.Current.TaskbarAnimation && SystemParameters.ClientAreaAnimation;
+    private static bool Animated => SettingsStore.Current is { TaskbarAnimation: true, TaskbarFps: > 0 } && SystemParameters.ClientAreaAnimation;
+
+    private static double Raised => SettingsStore.Current.TaskbarAnimation ? Math.Clamp(SettingsStore.Current.TaskbarLift, 0, MaxLift) : 0;
+
+    /// <summary>Moves an icon or the dock; at the set frame rate, as each frame is drawn by the processor.</summary>
+    private static void Animate(TranslateTransform target, DependencyProperty axis, double? from, double to, int ms, EasingMode easing = EasingMode.EaseOut)
+    {
+        var animation = new DoubleAnimation { From = from, To = to, Duration = TimeSpan.FromMilliseconds(ms), EasingFunction = new CubicEase { EasingMode = easing } };
+        Timeline.SetDesiredFrameRate(animation, Math.Clamp(SettingsStore.Current.TaskbarFps, 1, MaxFps));
+        target.BeginAnimation(axis, animation);
+    }
 
     private void Slide(bool show)
     {
@@ -325,10 +344,7 @@ internal sealed partial class TaskbarWindow : Window
             _slide.Y = to;
             return;
         }
-        _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(show ? 260 : 200))
-        {
-            EasingFunction = new CubicEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn },
-        });
+        Animate(_slide, TranslateTransform.YProperty, null, to, show ? 260 : 200, show ? EasingMode.EaseOut : EasingMode.EaseIn);
     }
 
     // Apps
@@ -480,7 +496,7 @@ internal sealed partial class TaskbarWindow : Window
         {
             Shift = 0;
             if (Math.Abs(shift) > 0.5 && Animated)
-                _move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(shift, 0, TimeSpan.FromMilliseconds(190)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                Animate(_move, TranslateTransform.XProperty, shift, 0, 190);
         }
 
         public AppButton(TaskbarWindow owner)
@@ -500,7 +516,7 @@ internal sealed partial class TaskbarWindow : Window
                 Children = { _plate, _icon },
             });
             Children.Add(_mark);
-            MouseEnter += (_, _) => Rise(-Lift);
+            MouseEnter += (_, _) => Rise(-Raised);
             MouseLeave += (_, _) => Rise(0);
             Dragging.Attach(this, owner._bar, _ => owner.Click(_app), () => owner.StartAppDrag(this), owner.MoveAppDrag, owner.EndAppDrag);
             MouseUp += (_, e) =>
@@ -537,10 +553,10 @@ internal sealed partial class TaskbarWindow : Window
             if (!Animated)
             {
                 _lift.BeginAnimation(TranslateTransform.YProperty, null); // a finished animation still holds the value
-                _lift.Y = SettingsStore.Current.TaskbarAnimation ? to : 0; // switched off here: icons stay where they are
+                _lift.Y = to;
             }
             else
-                _lift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(to < 0 ? 170 : 240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                Animate(_lift, TranslateTransform.YProperty, null, to, to < 0 ? 170 : 240);
         }
     }
 
@@ -601,6 +617,41 @@ internal sealed partial class TaskbarWindow : Window
         foreach (var item in items)
             row.Children.Add(item);
         return row;
+    }
+
+    /// <summary>Which of the fixed buttons are on in the settings. The sound icon is one of the notification icons, see UpdateTray.</summary>
+    private void ShowButtons()
+    {
+        var settings = SettingsStore.Current;
+        foreach (var (button, on) in new[]
+        {
+            (_search, settings.DockSearch), (_taskView, settings.DockTaskView), (_network, settings.DockNetwork),
+            (_quickSettings, settings.DockQuickSettings), (_notifications, settings.DockNotifications),
+        })
+            button.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowNetwork(DockNetwork.Kind kind)
+    {
+        (((TextBlock)_network.Child).Text, _network.ToolTip) = kind switch
+        {
+            DockNetwork.Kind.WiFi => ("\uE701", Strings.NetworkWiFi),
+            DockNetwork.Kind.Wired => ("\uE839", Strings.NetworkWired),
+            _ => ("\uF384", Strings.NetworkNone),
+        };
+    }
+
+    /// <summary>Windows' list of Wi-Fi networks.</summary>
+    private static void OpenNetworks()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-availablenetworks:") { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception)
+        {
+            Keys(VK_LWIN, 'A');
+        }
     }
 
     private static Border StartButton() => Button(new Path
@@ -727,7 +778,8 @@ internal sealed partial class TaskbarWindow : Window
         public const double SidePadding = 9;
 
         private readonly Border _frostLayer = new(), _tint = new(), _outline = new() { IsHitTestVisible = false };
-        private readonly Border _content = new() { Padding = new Thickness(SidePadding, 0, SidePadding, 0), Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
+        private readonly Border _hit = new() { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) }; // takes the mouse where the glass is clear
+        private readonly Border _content = new() { Padding = new Thickness(SidePadding, 0, SidePadding, 0) }; // not cut to the shape: icons rise out of it
         private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
         private readonly LiquidGlass _liquid = new();
         private WriteableBitmap? _glass;
@@ -736,7 +788,7 @@ internal sealed partial class TaskbarWindow : Window
         public GlassPill(HorizontalAlignment side)
         {
             HorizontalAlignment = side;
-            foreach (var layer in new[] { _frostLayer, _tint, _outline, _content })
+            foreach (var layer in new[] { _frostLayer, _tint, _outline, _hit, _content })
                 Children.Add(layer);
         }
 
@@ -788,7 +840,7 @@ internal sealed partial class TaskbarWindow : Window
                 background = _frost;
             }
             _frostLayer.Background = background;
-            Corners.Shape(_content, radius, w, h);
+            Corners.Shape(_hit, radius, w, h);
             TextElement.SetForeground(this, WidgetWindow.UsesDarkText(luminance) ? WidgetWindow.DarkText : WidgetWindow.LightText);
         }
     }
