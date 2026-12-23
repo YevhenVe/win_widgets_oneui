@@ -40,8 +40,8 @@ public abstract class WidgetWindow : Window
         Corners.Outline(_outline, PillRadius, PillWidth, PillHeight, 1, TintBorder());
     }
     private const double ShadowMargin = 22; // transparent room around the pill for its drop shadow
-    private const double MinScale = 0.5;
-    private const double MaxScale = 3.0;
+    internal const double MinScale = 0.5;
+    internal const double MaxScale = 3.0;
 
     /// <summary>Dev aid (--preview): show widgets above all windows instead of on the desktop layer.</summary>
     public static bool Preview { get; set; }
@@ -350,6 +350,12 @@ public abstract class WidgetWindow : Window
         e.Handled = true;
     }
 
+    public void SetLocked(bool locked)
+    {
+        Config.Locked = locked;
+        QueueSave();
+    }
+
     private void QueueSave()
     {
         _saveTimer.Stop();
@@ -428,11 +434,7 @@ public abstract class WidgetWindow : Window
         menu.Items.Add(scaleMenu);
 
         var lockItem = new MenuItem { Header = Strings.LockPosition, IsCheckable = true, IsChecked = Config.Locked };
-        lockItem.Click += (_, _) =>
-        {
-            Config.Locked = lockItem.IsChecked;
-            QueueSave();
-        };
+        lockItem.Click += (_, _) => SetLocked(lockItem.IsChecked);
         menu.Items.Add(lockItem);
 
         menu.Items.Add(new Separator());

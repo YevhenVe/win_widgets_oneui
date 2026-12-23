@@ -47,12 +47,12 @@ public static class Updater
     /// <summary>Dev aid: --update-feed=URL reads the release from that URL instead of GitHub.</summary>
     public static string? Feed { get; set; }
 
-    public static Version Current => Version.TryParse(AboutWindow.Version, out var v) ? v : new Version(0, 0);
+    public static Version Current => Version.TryParse(About.Version, out var v) ? v : new Version(0, 0);
 
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"PillsWidgets/{AboutWindow.Version}");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"PillsWidgets/{About.Version}");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
@@ -107,7 +107,7 @@ public static class Updater
         if (Available is not { } release)
         {
             if (manual)
-                Message(Strings.UpToDate(AboutWindow.Version), MessageBoxImage.Information);
+                Message(Strings.UpToDate(About.Version), MessageBoxImage.Information);
             return;
         }
 
@@ -289,7 +289,7 @@ public static class Updater
     {
         try
         {
-            Process.Start(new ProcessStartInfo(AboutWindow.RepoUrl + "/releases/latest") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(About.RepoUrl + "/releases/latest") { UseShellExecute = true });
         }
         catch (Exception)
         {

@@ -97,7 +97,7 @@ internal sealed partial class TaskbarWindow : Window
             e.Handled = true;
             ShowMenu(menu =>
             {
-                Item(menu, Strings.TaskbarSettings, OpenWidgetsMenu);
+                Item(menu, Strings.TaskbarSettings, OpenSettings);
                 menu.Items.Add(new Separator());
                 Item(menu, Strings.TaskbarTurnOff, () => Application.Current.Shutdown());
             });
@@ -302,14 +302,14 @@ internal sealed partial class TaskbarWindow : Window
             Slide(show);
     }
 
-    /// <summary>Opens the widgets' tray menu at the mouse: its icon is on the hidden taskbar.</summary>
-    private static void OpenWidgetsMenu()
+    /// <summary>Opens the settings window, which belongs to the widgets' process, as a click on its tray icon does.</summary>
+    private static void OpenSettings()
     {
         var tray = Native.FindWindow(null, TrayIcon.WindowName);
         if (tray == IntPtr.Zero)
             return;
-        AllowSetForegroundWindow(-1); // let the other process focus its menu
-        PostMessage(tray, TrayIcon.CallbackMessage, IntPtr.Zero, new IntPtr(TrayIcon.WM_RBUTTONUP));
+        AllowSetForegroundWindow(-1); // let the other process focus its window
+        PostMessage(tray, TrayIcon.CallbackMessage, IntPtr.Zero, new IntPtr(TrayIcon.WM_LBUTTONUP));
     }
 
     private void Slide(bool show)

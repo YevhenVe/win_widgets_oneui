@@ -95,6 +95,15 @@ internal static class Native
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    private const int DWMWA_CAPTION_COLOR = 35; // Windows 11; older ones ignore it
+
+    /// <summary>Paints the title bar in the window's own colour.</summary>
+    public static void SetTitleBarColor(IntPtr hwnd, System.Windows.Media.Color color)
+    {
+        var value = color.R | color.G << 8 | color.B << 16;
+        DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref value, sizeof(int));
+    }
+
     public static void SetDarkTitleBar(IntPtr hwnd, bool dark)
     {
         var value = dark ? 1 : 0;

@@ -220,6 +220,40 @@ public static class Strings
     public static string CheckAutomatically => S();
     public static string UpdateTo(string version) => F("UpdateTo", version);
 
+    // Settings window
+    public static string SettingsMenu => S();
+    public static string PageGeneral => S();
+    public static string PageWidgets => S();
+    public static string PageAppearance => S();
+    public static string PageWeather => S();
+    public static string PageTaskbar => S();
+    public static string LanguageHint => S();
+    public static string AutostartHint => S();
+    public static string CheckAutomaticallyHint => S();
+    public static string AddWidgetTitle => S();
+    public static string AddWidgetHint => S();
+    public static string ClockName => S();
+    public static string ScaleName => S();
+    public static string ShortDateHint => S();
+    public static string LockPositionHint => S();
+    public static string RemoveButton => S();
+    public static string BlurHint => S();
+    public static string TintHint => S();
+    public static string LiquidGlassHint => S();
+    public static string RefreshBackgroundHint => S();
+    public static string RefreshButton => S();
+    public static string ShapeHeader => S();
+    public static string RoundnessHint => S();
+    public static string SmoothCornersHint => S();
+    public static string TextColorHint => S();
+    public static string CityHint => S();
+    public static string CityNow(string city) => F("CityNow", city);
+    public static string SaveButton => S();
+    public static string TaskbarOnHint => S();
+    public static string SizeHeader => S();
+    public static string TaskbarReserveHint => S();
+    public static string PlateCustomHint => S();
+
     // Demo taskbar
     public static string TaskbarDemo => S();
     public static string TaskbarTurnOff => S();

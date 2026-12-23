@@ -17,6 +17,9 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private TrayIcon? _tray;
 
+    /// <summary>The widgets on the desktop, for the settings window.</summary>
+    internal IReadOnlyList<WidgetWindow> Widgets => _widgets;
+
     /// <summary>The notification area icon, for update notices.</summary>
     internal TrayIcon? Tray => _tray;
     private bool _darkMenus;
@@ -170,7 +173,7 @@ public partial class App : Application
         SettingsStore.Save();
     }
 
-    /// <summary>Tray menu switch for the demo taskbar.</summary>
+    /// <summary>Switches the demo taskbar on or off.</summary>
     public void SetTaskbarDemo(bool enabled)
     {
         SettingsStore.Current.TaskbarDemo = enabled;
@@ -222,8 +225,8 @@ public partial class App : Application
     public void RemoveWidget(WidgetWindow widget)
     {
         SettingsStore.Current.Widgets.Remove(widget.Config);
-        SettingsStore.Save();
         _widgets.Remove(widget);
+        SettingsStore.Save();
         widget.Remove();
     }
 
@@ -293,13 +296,14 @@ public partial class App : Application
         if (WindowsUsesDarkApps() == _darkMenus)
             return;
         ApplyMenuTheme();
+        SettingsWindow.ThemeChanged();
         foreach (var w in _widgets)
             w.ResetMenu();
         if (_locationDialog != IntPtr.Zero)
             Native.SetDarkTitleBar(_locationDialog, _darkMenus);
     }
 
-    private static bool WindowsUsesDarkApps()
+    internal static bool WindowsUsesDarkApps()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
         return key?.GetValue("AppsUseLightTheme") is 0;
@@ -332,7 +336,7 @@ public partial class App : Application
         Resources["Menu.Separator"] = Brush(dark ? 0xFF424242 : 0xFFE5E5E5);
     }
 
-    private static System.Windows.Media.SolidColorBrush Brush(uint argb)
+    internal static System.Windows.Media.SolidColorBrush Brush(uint argb)
     {
         var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(
             (byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb));
@@ -346,6 +350,16 @@ public partial class App : Application
         SettingsStore.Save();
         foreach (var w in _widgets)
             w.UpdateBackdrop();
+    }
+
+    public void SetFahrenheit(bool enabled)
+    {
+        SettingsStore.Current.Fahrenheit = enabled;
+        SettingsStore.Save();
+        RerenderWeather();
+        // Weather saved by 0.8.0 and older is in the old unit and can't be converted; fetch it again.
+        if (SettingsStore.Current.LastWeather is { Celsius: false })
+            RefreshWeather();
     }
 
     /// <summary>Shows the cached weather again, e.g. in the other temperature unit.</summary>
@@ -407,7 +421,13 @@ public partial class App : Application
 
         if (dialog.ShowDialog() != true)
             return;
-        SettingsStore.Current.City = string.IsNullOrWhiteSpace(box.Text) ? null : box.Text.Trim();
+        SetCity(box.Text);
+    }
+
+    /// <summary>The city for the weather; empty finds it by IP.</summary>
+    public void SetCity(string city)
+    {
+        SettingsStore.Current.City = string.IsNullOrWhiteSpace(city) ? null : city.Trim();
         SettingsStore.Current.CityPlace = null; // look the new name up again
         SettingsStore.Save();
         RefreshWeather();

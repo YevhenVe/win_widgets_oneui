@@ -12,8 +12,8 @@ public sealed class ClockWidget : WidgetWindow
 {
     private const double Face = 80;
     private const double TextWidth = 120; // what is left of the fixed-size pill next to the face
-    private const int MinTextSize = 12;
-    private const int MaxTextSize = 36;
+    internal const int MinTextSize = 12;
+    internal const int MaxTextSize = 36;
 
     private readonly RotateTransform _hour = new(0, Face / 2, Face / 2);
     private readonly RotateTransform _minute = new(0, Face / 2, Face / 2);
@@ -76,10 +76,10 @@ public sealed class ClockWidget : WidgetWindow
             Native.SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(_calendar).Handle);
     }
 
-    private double TextSize
+    internal double TextSize
     {
         get => Config.ShortDate ? Config.ShortDateSize : Config.FullDateSize;
-        set
+        private set
         {
             if (Config.ShortDate)
                 Config.ShortDateSize = value;
@@ -100,22 +100,26 @@ public sealed class ClockWidget : WidgetWindow
     protected override void AddMenuItems(ContextMenu menu)
     {
         var size = (int)Math.Clamp(TextSize, MinTextSize, MaxTextSize);
-        menu.Items.Add(TrayIcon.SliderItem(MinTextSize, MaxTextSize, size, Strings.DateTextSize, value =>
-        {
-            TextSize = value;
-            ApplyTextSize();
-            SettingsStore.Save();
-        }));
+        menu.Items.Add(TrayIcon.SliderItem(MinTextSize, MaxTextSize, size, Strings.DateTextSize, SetTextSize));
 
         var format = new MenuItem { Header = Strings.ShortDate, IsCheckable = true, IsChecked = Config.ShortDate };
-        format.Click += (_, _) =>
-        {
-            Config.ShortDate = format.IsChecked;
-            ApplyTextSize();
-            Tick();
-            SettingsStore.Save();
-        };
+        format.Click += (_, _) => SetShortDate(format.IsChecked);
         menu.Items.Add(format);
+    }
+
+    public void SetTextSize(int size)
+    {
+        TextSize = size;
+        ApplyTextSize();
+        SettingsStore.Save();
+    }
+
+    public void SetShortDate(bool enabled)
+    {
+        Config.ShortDate = enabled;
+        ApplyTextSize();
+        Tick();
+        SettingsStore.Save();
     }
 
     /// <summary>Redraws the day and date right away (after a language switch).</summary>
