@@ -782,8 +782,6 @@ internal sealed partial class TaskbarWindow : Window
                 background = _frost;
             }
             _frostLayer.Background = background;
-            if (corners is not null) // small text and icons on it: calmer than the bare glass
-                _content.Background = new SolidColorBrush(WidgetWindow.UsesDarkText(luminance) ? Color.FromArgb(0x78, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x78, 0x18, 0x18, 0x1C));
             Corners.Shape(_content, radius, w, h);
             TextElement.SetForeground(this, WidgetWindow.UsesDarkText(luminance) ? WidgetWindow.DarkText : WidgetWindow.LightText);
         }
