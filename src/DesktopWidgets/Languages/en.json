@@ -66,6 +66,8 @@
     "TaskbarQuickSettings": "Quick settings",
     "TaskbarNotifications": "Notifications",
     "TaskbarClose": "Close window",
-    "TaskbarCloseAll": "Close all windows"
+    "TaskbarCloseAll": "Close all windows",
+    "TaskbarTray": "Notification icons (Windows taskbar)",
+    "TaskbarSettings": "PillsWidgets settings"
   }
 }

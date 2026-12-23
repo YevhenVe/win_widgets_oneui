@@ -210,15 +210,24 @@ internal static class Native
         return false;
     }
 
-    /// <summary>Whether a window other than the desktop fills its whole monitor (a game, a video).</summary>
-    public static bool IsFullScreen(IntPtr hwnd)
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr hWnd);
+
+    /// <summary>
+    /// Whether the window fills its whole monitor (a game, a video) and that is where <paramref name="area"/> is.
+    /// Not the desktop, maximized windows, or Windows' own screens such as Start and Task view.
+    /// </summary>
+    public static bool IsFullScreenOver(IntPtr hwnd, RECT area)
     {
-        if (hwnd == IntPtr.Zero || IsDesktop(hwnd) || !GetWindowRect(hwnd, out var w))
+        if (hwnd == IntPtr.Zero || IsZoomed(hwnd) || !GetWindowRect(hwnd, out var w))
+            return false;
+        if (ClassName(hwnd) is "Progman" or "WorkerW" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow" or "Shell_TrayWnd")
             return false;
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ref info);
         var m = info.rcMonitor;
-        return w.Left <= m.Left && w.Top <= m.Top && w.Right >= m.Right && w.Bottom >= m.Bottom;
+        return w.Left <= m.Left && w.Top <= m.Top && w.Right >= m.Right && w.Bottom >= m.Bottom &&
+            area.Left >= m.Left && area.Left < m.Right && area.Top >= m.Top && area.Top < m.Bottom;
     }
 
     /// <summary>A bitmap's pixels as top-down BGRA; null if it could not be read.</summary>

@@ -66,6 +66,8 @@
     "TaskbarQuickSettings": "Швидкі налаштування",
     "TaskbarNotifications": "Сповіщення",
     "TaskbarClose": "Закрити вікно",
-    "TaskbarCloseAll": "Закрити всі вікна"
+    "TaskbarCloseAll": "Закрити всі вікна",
+    "TaskbarTray": "Значки в треї (панель Windows)",
+    "TaskbarSettings": "Налаштування PillsWidgets"
   }
 }

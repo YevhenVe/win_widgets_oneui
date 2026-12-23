@@ -68,6 +68,7 @@ public partial class App : Application
         foreach (var config in SettingsStore.Current.Widgets)
             Open(config);
 
+        WindowsTaskbar.Restore(); // left hidden if both processes were killed
         _tray = new TrayIcon();
         Updater.Feed = e.Args.FirstOrDefault(a => a.StartsWith("--update-feed=", StringComparison.Ordinal))?["--update-feed=".Length..];
         Updater.Start();
@@ -107,6 +108,7 @@ public partial class App : Application
         {
             // A fault closes the demo and nothing else.
             args.Handled = true;
+            WindowsTaskbar.Restore();
             try
             {
                 System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PillsWidgets-taskbar.log"), $"{DateTime.Now:s} {args.Exception}{Environment.NewLine}");

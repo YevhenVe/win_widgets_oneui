@@ -17,9 +17,10 @@ namespace DesktopWidgets;
 /// </summary>
 public sealed class TrayIcon : IDisposable
 {
-    private const int CallbackMessage = 0x8000 + 1; // WM_APP + 1
+    internal const string WindowName = "DesktopWidgetsTray";
+    internal const int CallbackMessage = 0x8000 + 1; // WM_APP + 1
     private const int WM_LBUTTONUP = 0x0202;
-    private const int WM_RBUTTONUP = 0x0205;
+    internal const int WM_RBUTTONUP = 0x0205;
 
     private readonly HwndSource _window;
     private readonly IntPtr _hIcon;
@@ -30,7 +31,7 @@ public sealed class TrayIcon : IDisposable
     {
         Autostart.RefreshPath();
         // Hidden popup window that receives the icon's mouse callbacks.
-        _window = new HwndSource(new HwndSourceParameters("DesktopWidgetsTray")
+        _window = new HwndSource(new HwndSourceParameters(WindowName)
         {
             WindowStyle = unchecked((int)0x80000000), // WS_POPUP, never shown
             Width = 0,

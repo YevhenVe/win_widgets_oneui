@@ -45,6 +45,7 @@ internal static class TaskbarHost
                     return; // stopped from here
                 // Closed from its own menu, or crashed: leave it off rather than start it again and again.
                 _process = null;
+                WindowsTaskbar.Restore(); // it could not do so itself if it was killed
                 SettingsStore.Current.TaskbarDemo = false;
                 SettingsStore.Save();
             });
@@ -77,6 +78,7 @@ internal static class TaskbarHost
         {
             // Already gone.
         }
+        WindowsTaskbar.Restore();
     }
 
     /// <summary>Sends the newest settings from a background thread, skipping ones a slider has already replaced.</summary>

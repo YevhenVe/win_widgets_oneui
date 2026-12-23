@@ -223,6 +223,8 @@ public static class Strings
     // Demo taskbar
     public static string TaskbarDemo => S();
     public static string TaskbarTurnOff => S();
+    public static string TaskbarTray => S();
+    public static string TaskbarSettings => S();
     public static string TaskbarStart => S();
     public static string TaskbarSearch => S();
     public static string TaskbarTaskView => S();
