@@ -22,7 +22,34 @@ internal static class IconPlate
 {
     private static readonly Dictionary<ImageSource, Color> FromIcon = new();
 
-    public static Geometry Shape(double size) => Corners.Squircle(new Rect(0, 0, size, size), size * 0.235);
+    private const double Exponent = 4; // 2 is a circle, more is squarer
+
+    /// <summary>
+    /// A whole superellipse. Rounding only the corners, as the pills do, looks like a plain rounded square at this
+    /// size; here the sides bend too, like on an iOS icon.
+    /// </summary>
+    public static Geometry Shape(double size) => Superellipse(size, Exponent);
+
+    private static Geometry Superellipse(double size, double exponent)
+    {
+        const int steps = 128;
+        var half = size / 2;
+        double Along(double v) => half + half * Math.Sign(v) * Math.Pow(Math.Abs(v), 2 / exponent);
+        var points = new Point[steps];
+        for (var i = 0; i < steps; i++)
+        {
+            var angle = 2 * Math.PI * i / steps;
+            points[i] = new Point(Along(Math.Cos(angle)), Along(Math.Sin(angle)));
+        }
+        var shape = new StreamGeometry();
+        using (var draw = shape.Open())
+        {
+            draw.BeginFigure(points[0], isFilled: true, isClosed: true);
+            draw.PolyLineTo(points[1..], isStroked: true, isSmoothJoin: true);
+        }
+        shape.Freeze();
+        return shape;
+    }
 
     /// <summary>The flat fill for the current settings; null when plates are off.</summary>
     public static Brush? Fill(ImageSource? icon)
