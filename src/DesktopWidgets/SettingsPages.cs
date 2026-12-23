@@ -15,7 +15,7 @@ public sealed partial class SettingsWindow
         yield return ("\uE71D", Strings.PageWidgets, null, WidgetsPage);
         yield return ("\uE790", Strings.PageAppearance, null, AppearancePage);
         yield return ("\uE706", Strings.PageWeather, null, WeatherPage);
-        yield return ("\uE90E", Strings.PageTaskbar, "DEMO", TaskbarPage);
+        yield return ("\uE90E", Strings.PageTaskbar, "BETA", TaskbarPage);
         yield return ("\uE946", "About", null, page => page.Children.Add(About.Content())); // English in every language
     }
 
