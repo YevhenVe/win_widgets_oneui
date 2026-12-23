@@ -76,6 +76,7 @@ internal static class TaskbarHost
             if (System.Text.Json.JsonSerializer.Deserialize<DockLists>(line) is not { Pins: not null } lists)
                 return;
             (SettingsStore.Current.DockPins, SettingsStore.Current.DockTray) = (lists.Pins, lists.Tray);
+            SettingsStore.Current.DockLocked = lists.Locked ?? SettingsStore.Current.DockLocked;
             SettingsStore.Save();
         }
         catch (System.Text.Json.JsonException)

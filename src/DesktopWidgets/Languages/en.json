@@ -129,6 +129,10 @@
     "TaskbarLift": "Height: {0}",
     "TaskbarLiftHint": "How far icons rise under the mouse",
     "TaskbarFps": "Smoothness: {0} FPS",
-    "TaskbarFpsHint": "The higher, the more load on the processor. At 0 icons jump at once"
+    "TaskbarFpsHint": "The higher, the more load on the processor. At 0 icons jump at once",
+    "TaskManager": "Task Manager",
+    "DockLocked": "Lock icons",
+    "DockLockedHint": "Icons can't be dragged by accident",
+    "TrayHintLocked": "Icons are locked. To move them, right-click the dock"
   }
 }

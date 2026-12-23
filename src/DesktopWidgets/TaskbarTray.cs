@@ -247,7 +247,7 @@ internal sealed partial class TaskbarWindow
                 Children =
                 {
                     _icons,
-                    new TextBlock { Text = Strings.TrayHint, FontSize = 11.5, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, MaxWidth = 220, TextAlignment = TextAlignment.Center },
+                    new TextBlock { Text = SettingsStore.Current.DockLocked ? Strings.TrayHintLocked : Strings.TrayHint, FontSize = 11.5, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, MaxWidth = 220, TextAlignment = TextAlignment.Center },
                 },
             };
         }
@@ -264,7 +264,7 @@ internal sealed partial class TaskbarWindow
     }
 }
 
-/// <summary>Tells a click from a drag. The root of the window takes the mouse, as the element itself may move about in it.</summary>
+/// <summary>Tells a click from a drag; with the dock's icons locked there are only clicks. The root of the window takes the mouse, as the element itself may move about in it.</summary>
 internal static class Dragging
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -296,7 +296,7 @@ internal static class Dragging
                 root.ReleaseMouseCapture();
                 if (dragging)
                     end();
-                else if (released)
+                else if (released && new Rect(element.RenderSize).Contains(Mouse.GetPosition(element)))
                     click(count);
             }
 
@@ -305,7 +305,7 @@ internal static class Dragging
                 GetCursorPos(out var now);
                 if (!dragging)
                 {
-                    if (Math.Abs(now.X - from.X) < 6 && Math.Abs(now.Y - from.Y) < 6)
+                    if (SettingsStore.Current.DockLocked || Math.Abs(now.X - from.X) < 6 && Math.Abs(now.Y - from.Y) < 6)
                         return;
                     dragging = true;
                     start();

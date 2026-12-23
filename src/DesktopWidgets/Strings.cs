@@ -253,6 +253,10 @@ public static class Strings
     public static string SizeHeader => S();
     public static string TaskbarReserveHint => S();
     public static string PlateCustomHint => S();
+    public static string TaskManager => S();
+    public static string DockLocked => S();
+    public static string DockLockedHint => S();
+    public static string TrayHintLocked => S();
     public static string TaskbarAnimation => S();
     public static string TaskbarAnimationHint => S();
     public static string DockButtonsHeader => S();

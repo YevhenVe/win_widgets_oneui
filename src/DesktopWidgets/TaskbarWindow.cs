@@ -101,8 +101,10 @@ internal sealed partial class TaskbarWindow : Window
             e.Handled = true;
             ShowMenu(menu =>
             {
-                Item(menu, Strings.TaskbarSettings, OpenSettings);
+                Item(menu, Strings.TaskManager, OpenTaskManager);
+                Item(menu, Strings.DockLocked, ToggleLocked, SettingsStore.Current.DockLocked);
                 menu.Items.Add(new Separator());
+                Item(menu, Strings.TaskbarSettings, OpenSettings);
                 Item(menu, Strings.TaskbarTurnOff, () => Application.Current.Shutdown());
             });
         };
@@ -175,7 +177,7 @@ internal sealed partial class TaskbarWindow : Window
         try
         {
             using var output = Console.OpenStandardOutput();
-            output.Write(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new DockLists(_pins, _trayShown)) + "\n"));
+            output.Write(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new DockLists(_pins, _trayShown, SettingsStore.Current.DockLocked)) + "\n"));
             output.Flush();
         }
         catch (Exception)
@@ -309,6 +311,24 @@ internal sealed partial class TaskbarWindow : Window
         }
         if (show != _shown)
             Slide(show);
+    }
+
+    private static void OpenTaskManager()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("taskmgr.exe") { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception)
+        {
+            // Declined, or blocked on this PC.
+        }
+    }
+
+    private void ToggleLocked()
+    {
+        SettingsStore.Current.DockLocked = !SettingsStore.Current.DockLocked;
+        SaveLists();
     }
 
     /// <summary>Opens the settings window, which belongs to the widgets' process, as a click on its tray icon does.</summary>
@@ -687,10 +707,10 @@ internal sealed partial class TaskbarWindow : Window
         return button;
     }
 
-    private static void Item(ContextMenu menu, string text, Action click)
+    private static void Item(ContextMenu menu, string text, Action click, bool isChecked = false)
     {
         // A TextBlock, as an underscore in a plain header would become an access key.
-        var item = new MenuItem { Header = new TextBlock { Text = text } };
+        var item = new MenuItem { Header = new TextBlock { Text = text }, IsChecked = isChecked };
         item.Click += (_, _) => click();
         menu.Items.Add(item);
     }
@@ -847,7 +867,7 @@ internal sealed partial class TaskbarWindow : Window
 }
 
 /// <summary>What the dock tells the widgets to save.</summary>
-internal sealed record DockLists(List<DockPin> Pins, List<string>? Tray);
+internal sealed record DockLists(List<DockPin> Pins, List<string>? Tray, bool? Locked = null);
 
 internal static class TaskbarExtensions
 {

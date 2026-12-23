@@ -187,6 +187,7 @@ public sealed partial class SettingsWindow
             ButtonRow("\uE701", Strings.NetworkWiFi, () => Settings.DockNetwork, (s, on) => s.DockNetwork = on),
             ButtonRow("\uE9E9", Strings.TaskbarQuickSettings, () => Settings.DockQuickSettings, (s, on) => s.DockQuickSettings = on),
             ButtonRow("\uEA8F", Strings.TaskbarNotifications, () => Settings.DockNotifications, (s, on) => s.DockNotifications = on)));
+        page.Children.Add(Card(SwitchRow("\uE72E", Strings.DockLocked, Strings.DockLockedHint, () => Settings.DockLocked, on => app.SetTaskbar(s => s.DockLocked = on))));
 
         page.Children.Add(Header(Strings.TaskbarAnimation));
         page.Children.Add(Card(
