@@ -9,8 +9,7 @@ namespace DesktopWidgets;
 
 /// <summary>
 /// Makes the Windows taskbar invisible and click-through while the demo taskbar stands in for it. It is not really
-/// hidden: Explorer keeps the space reserved, so no window or desktop icon moves, and its buttons still work, which
-/// is how the hidden notification icons are opened. The window is marked meanwhile, so whichever process is left
+/// hidden: Explorer keeps the space reserved, so no window or desktop icon moves. The window is marked meanwhile, so whichever process is left
 /// after a fault can bring it back. An Explorer restart or a sign-out does so too.
 /// </summary>
 internal static class WindowsTaskbar
@@ -56,7 +55,24 @@ internal static class WindowsTaskbar
         return (r.Bottom - r.Top) * System.Windows.SystemParameters.PrimaryScreenHeight / Native.PrimaryMonitor().Bottom;
     }
 
-    private static IntPtr Tray => Native.FindWindow("Shell_TrayWnd", null);
+    /// <summary>Explorer's taskbar window, not the dock's stand-in for it (see TrayArea).</summary>
+    public static IntPtr Tray
+    {
+        get
+        {
+            var found = IntPtr.Zero;
+            while ((found = FindWindowEx(IntPtr.Zero, found, "Shell_TrayWnd", null)) != IntPtr.Zero && GetWindowTextLength(found) > 0)
+            {
+            }
+            return found;
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string? title);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLength(IntPtr hwnd);
 
     private static int _opening;
 

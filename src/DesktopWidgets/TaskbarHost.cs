@@ -35,6 +35,8 @@ internal static class TaskbarHost
                     ArgumentList = { Argument },
                     UseShellExecute = false,
                     RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    StandardOutputEncoding = Encoding.UTF8,
                     StandardInputEncoding = new UTF8Encoding(false),
                 },
                 EnableRaisingEvents = true,
@@ -49,7 +51,13 @@ internal static class TaskbarHost
                 SettingsStore.Current.TaskbarDemo = false;
                 SettingsStore.Save();
             });
+            process.OutputDataReceived += (_, args) =>
+            {
+                if (args.Data is { Length: > 0 } line)
+                    App.Instance.Dispatcher.InvokeAsync(() => Keep(line));
+            };
             process.Start();
+            process.BeginOutputReadLine();
             _process = process;
             Send(SettingsStore.ToLine());
         }
@@ -57,6 +65,22 @@ internal static class TaskbarHost
         {
             _process = null;
             SettingsStore.Current.TaskbarDemo = false;
+        }
+    }
+
+    /// <summary>Saves what was pinned or moved in the dock.</summary>
+    private static void Keep(string line)
+    {
+        try
+        {
+            if (System.Text.Json.JsonSerializer.Deserialize<DockLists>(line) is not { Pins: not null } lists)
+                return;
+            (SettingsStore.Current.DockPins, SettingsStore.Current.DockTray) = (lists.Pins, lists.Tray);
+            SettingsStore.Save();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Not a line of ours.
         }
     }
 

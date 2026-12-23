@@ -21,7 +21,7 @@ namespace DesktopWidgets;
 /// Demo of a taskbar in the widgets' style: one glass dock at the bottom centre of the main monitor, in the space of
 /// the Windows taskbar, which is hidden meanwhile (see WindowsTaskbar). It only makes way for full-screen windows.
 /// </summary>
-internal sealed class TaskbarWindow : Window
+internal sealed partial class TaskbarWindow : Window
 {
     public const int MinSize = 36, MaxSize = 96, MaxMargin = 60;
     private const double NaturalHeight = 56; // the dock is laid out at this height and scaled to the chosen one
@@ -52,10 +52,14 @@ internal sealed class TaskbarWindow : Window
     private LiquidGlass.Source? _behind; // the last capture, for the glass over a window
     private CalendarWindow? _calendar;
     private string _signature = "";
+    private readonly List<DockPin> _pins;
+    private readonly Rectangle _runningDivider = Divider(); // pinned apps on its left, others that run on its right
+    private AppButton? _dragged;
 
     public TaskbarWindow()
     {
         Title = "PillsWidgets taskbar";
+        _pins = SettingsStore.Current.DockPins ?? TaskbarApps.Import();
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -69,9 +73,15 @@ internal sealed class TaskbarWindow : Window
         _left = Row(StartButton(), Glyph("\uE721", Strings.TaskbarSearch, () => Keys(VK_LWIN, 'S')), Glyph("\uE7C4", Strings.TaskbarTaskView, () => Keys(VK_LWIN, VK_TAB)));
         var clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), Children = { _time, _date } };
         _clock = Button(clock, null, ToggleCalendar);
-        _arrow = Glyph("\uE70E", Strings.TaskbarTray, OpenHiddenIcons);
+        _arrow = Glyph("\uE70E", Strings.TaskbarTray, ToggleTrayPanel);
+        _arrow.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ShowMenu(menu => Item(menu, Strings.TrayWindows, OpenWindowsIcons));
+        };
         _right = Row(
             _arrow,
+            _tray,
             Glyph("\uE9E9", Strings.TaskbarQuickSettings, () => Keys(VK_LWIN, 'A')),
             Glyph("\uEA8F", Strings.TaskbarNotifications, () => Keys(VK_LWIN, 'N')),
             _clock);
@@ -117,6 +127,8 @@ internal sealed class TaskbarWindow : Window
         {
             _tick.Stop();
             _refresh.Stop();
+            _panel?.Close();
+            _area.Dispose();
             _space.Dispose();
             WindowsTaskbar.Restore();
             foreach (var hook in _hooks)
@@ -147,6 +159,24 @@ internal sealed class TaskbarWindow : Window
         _tick.Start();
         // Only once this one is up, so there is never no taskbar.
         Dispatcher.InvokeAsync(WindowsTaskbar.Hide, DispatcherPriority.ApplicationIdle);
+        StartTray();
+        if (SettingsStore.Current.DockPins is null)
+            SaveLists();
+    }
+
+    /// <summary>The widgets' process keeps the settings: it reads this from the output (see TaskbarHost).</summary>
+    private void SaveLists()
+    {
+        try
+        {
+            using var output = Console.OpenStandardOutput();
+            output.Write(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new DockLists(_pins, _trayShown)) + "\n"));
+            output.Flush();
+        }
+        catch (Exception)
+        {
+            // The widgets are closing.
+        }
     }
 
     /// <summary>
@@ -224,10 +254,10 @@ internal sealed class TaskbarWindow : Window
     }
 
     /// <summary>The screen under the dock without the dock itself, for the glass over other windows.</summary>
-    private LiquidGlass.Source? Capture()
+    private LiquidGlass.Source? Capture() => ScreenRect(_dock) is { } r ? Capture(r, _hwnd) : null;
+
+    private LiquidGlass.Source? Capture(Native.RECT r, IntPtr without)
     {
-        if (ScreenRect(_dock) is not { } r)
-            return null;
         var screen = Native.VirtualScreen();
         var margin = LiquidGlass.Reach((r.Bottom - r.Top) / 2.0) + 8;
         var area = new Native.RECT
@@ -237,7 +267,7 @@ internal sealed class TaskbarWindow : Window
             Right = Math.Min(screen.Right, r.Right + margin),
             Bottom = Math.Min(screen.Bottom, r.Bottom + margin),
         };
-        return Native.CaptureScreenWithout(_hwnd, area) is { } pixels
+        return Native.CaptureScreenWithout(without, area) is { } pixels
             ? new LiquidGlass.Source(pixels, area.Right - area.Left, area.Bottom - area.Top, area.Left, area.Top, ++_captureVersion)
             : null;
     }
@@ -272,15 +302,6 @@ internal sealed class TaskbarWindow : Window
             Slide(show);
     }
 
-    /// <summary>Windows' panel of hidden notification icons, above the arrow; the dock stays.</summary>
-    private void OpenHiddenIcons()
-    {
-        if (ScreenRect(_arrow) is not { } arrow || ScreenRect(_dock) is not { } dock)
-            return;
-        arrow.Top = dock.Top;
-        WindowsTaskbar.ToggleHiddenIcons(arrow, (int)(8 * VisualTreeHelper.GetDpi(this).DpiScaleX));
-    }
-
     /// <summary>Opens the widgets' tray menu at the mouse: its icon is on the hidden taskbar.</summary>
     private static void OpenWidgetsMenu()
     {
@@ -311,9 +332,11 @@ internal sealed class TaskbarWindow : Window
 
     private void RefreshApps()
     {
-        var apps = TaskbarApps.Read();
+        if (_dragged is not null)
+            return; // read again at the end of it
+        var apps = TaskbarApps.Read(_pins);
         var active = Native.GetForegroundWindow();
-        var signature = string.Join("|", apps.Select(a => $"{a.Key}:{string.Join(",", a.Windows)}:{a.Windows.Contains(active)}"));
+        var signature = string.Join("|", apps.Select(a => $"{a.Key}:{a.Pin is not null}:{string.Join(",", a.Windows)}:{a.Windows.Contains(active)}"));
         if (signature == _signature)
             return;
         _signature = signature;
@@ -326,14 +349,15 @@ internal sealed class TaskbarWindow : Window
             button.Show(app, app.Windows.Contains(active));
             views.Add(button);
         }
-        if (!views.SequenceEqual(_apps.Children.Cast<AppButton>()))
-        {
-            _apps.Children.Clear();
-            views.ForEach(v => _apps.Children.Add(v));
-            foreach (var gone in _buttons.Where(b => !views.Contains(b.Value)).Select(b => b.Key).ToList())
-                _buttons.Remove(gone);
-            FitApps();
-        }
+        var row = views.Cast<UIElement>().ToList();
+        if (apps.Any(a => a.Pin is null))
+            row.Insert(apps.Count(a => a.Pin is not null), _runningDivider);
+        if (row.SequenceEqual(_apps.Children.Cast<UIElement>()))
+            return;
+        SetRow(row);
+        foreach (var gone in _buttons.Where(b => !views.Contains(b.Value)).Select(b => b.Key).ToList())
+            _buttons.Remove(gone);
+        FitApps();
     }
 
     /// <summary>Shrinks the app icons when they would not fit on the screen.</summary>
@@ -342,7 +366,83 @@ internal sealed class TaskbarWindow : Window
         if (_apps.Children.Count == 0)
             return;
         var room = (Width - 2 * (Side + GlassPill.SidePadding)) / _size.ScaleX - 2 * DividerWidth - _left.ActualWidth - _right.ActualWidth;
-        _fit.ScaleX = _fit.ScaleY = Math.Clamp(room / (_apps.Children.Count * Cell), 0.3, 1);
+        var need = _apps.Children.OfType<AppButton>().Count() * Cell + DividerWidth;
+        _fit.ScaleX = _fit.ScaleY = Math.Clamp(room / need, 0.3, 1);
+    }
+
+    // Moving and pinning apps
+
+    /// <summary>Puts the row in a new order; what was there already slides to its new place.</summary>
+    private void SetRow(List<UIElement> row)
+    {
+        var before = _apps.Children.OfType<AppButton>().ToDictionary(v => v, v => v.TranslatePoint(default, _apps).X);
+        _apps.Children.Clear();
+        row.ForEach(v => _apps.Children.Add(v));
+        _apps.UpdateLayout();
+        foreach (var (view, x) in before)
+            if (view != _dragged && _apps.Children.Contains(view))
+                view.SlideFrom(x - (view.TranslatePoint(default, _apps).X - view.Shift));
+    }
+
+    private void StartAppDrag(AppButton button)
+    {
+        _dragged = button;
+        Panel.SetZIndex(button, 1);
+        button.IsDragged = true;
+    }
+
+    private void MoveAppDrag()
+    {
+        if (_dragged is not { } button)
+            return;
+        var x = Mouse.GetPosition(_apps).X;
+        var row = _apps.Children.Cast<UIElement>().ToList();
+        var others = row.Where(v => v != button).ToList();
+        double Middle(UIElement v) => v is AppButton b ? b.Home(_apps) + Cell / 2 : v.TranslatePoint(new Point(0.5, 0), _apps).X;
+        var at = others.Count(v => Middle(v) < x);
+        // Right of the line are only running apps; one that is closed would vanish there. The menu unpins it.
+        var line = others.IndexOf(_runningDivider);
+        if (line >= 0 && at > line && button.App.Windows.Count == 0)
+            at = line;
+        if (at != row.IndexOf(button))
+        {
+            others.Insert(at, button);
+            SetRow(others);
+        }
+        var limit = Math.Max(0, _apps.ActualWidth - Cell);
+        button.Shift = Math.Clamp(x - Cell / 2, 0, limit) - button.Home(_apps);
+    }
+
+    private void EndAppDrag()
+    {
+        if (_dragged is not { } button)
+            return;
+        _dragged = null;
+        Panel.SetZIndex(button, 0);
+        button.IsDragged = false;
+        button.SlideFrom(button.Shift);
+        var line = _apps.Children.IndexOf(_runningDivider);
+        var apps = _apps.Children.Cast<UIElement>().Select((v, i) => (View: v as AppButton, Pinned: line < 0 || i < line)).Where(v => v.View is not null).ToList();
+        _pins.Clear();
+        _pins.AddRange(apps.Where(a => a.Pinned).Select(a => a.View!.App.ToPin()));
+        TaskbarApps.SetOrder(apps.Where(a => !a.Pinned).Select(a => a.View!.App.AppId ?? a.View.App.Exe ?? a.View.App.Key));
+        ListsChanged();
+    }
+
+    private void SetPinned(TaskbarApp app, bool pinned)
+    {
+        if (pinned)
+            _pins.Add(app.ToPin());
+        else
+            _pins.RemoveAll(p => p.Key == app.Key);
+        ListsChanged();
+    }
+
+    private void ListsChanged()
+    {
+        _signature = "";
+        RefreshApps();
+        SaveLists();
     }
 
     /// <summary>An app: its icon on a squircle plate that rises under the mouse, and a mark while it runs.</summary>
@@ -352,11 +452,38 @@ internal sealed class TaskbarWindow : Window
         private readonly Path _plate = new() { Data = IconPlate.Shape(Plate) };
         private readonly TranslateTransform _lift = new();
         private readonly Rectangle _mark = new() { Height = 3.5, RadiusX = 1.75, RadiusY = 1.75, VerticalAlignment = VerticalAlignment.Bottom };
+        private readonly TranslateTransform _move = new();
         private TaskbarApp _app = null!;
+
+        public TaskbarApp App => _app;
+
+        public bool IsDragged { get; set; }
+
+        /// <summary>How far it is drawn from its place in the row.</summary>
+        public double Shift
+        {
+            get => _move.X;
+            set
+            {
+                _move.BeginAnimation(TranslateTransform.XProperty, null);
+                _move.X = value;
+            }
+        }
+
+        /// <summary>The left edge of its place in the row.</summary>
+        public double Home(UIElement row) => TranslatePoint(default, row).X - _move.X;
+
+        public void SlideFrom(double shift)
+        {
+            Shift = 0;
+            if (Math.Abs(shift) > 0.5 && SystemParameters.ClientAreaAnimation)
+                _move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(shift, 0, TimeSpan.FromMilliseconds(190)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }
 
         public AppButton(TaskbarWindow owner)
         {
             (Width, Height) = (Cell, 52);
+            RenderTransform = _move;
             Background = Brushes.Transparent; // the whole cell takes the mouse, and it stays put while the icon rises
             RenderOptions.SetBitmapScalingMode(_icon, BitmapScalingMode.HighQuality);
             _mark.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding { Path = new PropertyPath(TextElement.ForegroundProperty), Source = owner._dock });
@@ -372,11 +499,7 @@ internal sealed class TaskbarWindow : Window
             Children.Add(_mark);
             MouseEnter += (_, _) => Rise(-Lift);
             MouseLeave += (_, _) => Rise(0);
-            MouseLeftButtonUp += (_, e) =>
-            {
-                e.Handled = true;
-                owner.Click(_app);
-            };
+            Dragging.Attach(this, owner._bar, _ => owner.Click(_app), () => owner.StartAppDrag(this), owner.MoveAppDrag, owner.EndAppDrag);
             MouseUp += (_, e) =>
             {
                 if (e.ChangedButton == MouseButton.Middle)
@@ -385,7 +508,7 @@ internal sealed class TaskbarWindow : Window
             MouseRightButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                owner.ShowMenu(menu => FillAppMenu(menu, _app));
+                owner.ShowMenu(menu => owner.FillAppMenu(menu, _app));
             };
         }
 
@@ -443,12 +566,13 @@ internal sealed class TaskbarWindow : Window
         }
     }
 
-    private static void FillAppMenu(ContextMenu menu, TaskbarApp app)
+    private void FillAppMenu(ContextMenu menu, TaskbarApp app)
     {
         AddWindows(menu, app);
         if (app.Windows.Count > 0)
             menu.Items.Add(new Separator());
         Item(menu, app.Name, app.Launch);
+        Item(menu, app.Pin is null ? Strings.TaskbarPin : Strings.TaskbarUnpin, () => SetPinned(app, app.Pin is null));
         if (app.Windows.Count > 0)
             Item(menu, app.Windows.Count > 1 ? Strings.TaskbarCloseAll : Strings.TaskbarClose, () => app.Windows.ForEach(TaskbarApps.Close));
     }
@@ -620,14 +744,14 @@ internal sealed class TaskbarWindow : Window
         }
 
         /// <summary>Redraws the pill at <paramref name="rect"/> over the wallpaper, or over <paramref name="behind"/> when given.</summary>
-        public void UpdateLook(Native.RECT? rect, LiquidGlass.Source? behind)
+        public void UpdateLook(Native.RECT? rect, LiquidGlass.Source? behind, double? corners = null)
         {
             double w = ActualWidth, h = ActualHeight;
             if (rect is not { } r || w <= 0 || h <= 0)
                 return;
             var settings = SettingsStore.Current;
-            var share = h / WidgetWindow.PillHeight; // the widgets' proportions at this height
-            var radius = WidgetWindow.PillRadius * share;
+            var share = corners is null ? h / WidgetWindow.PillHeight : 1; // the widgets' proportions at this height
+            var radius = corners ?? WidgetWindow.PillRadius * share;
             var pixels = (r.Bottom - r.Top) / h;
 
             Corners.Shape(_frostLayer, radius, w, h);
@@ -658,10 +782,16 @@ internal sealed class TaskbarWindow : Window
                 background = _frost;
             }
             _frostLayer.Background = background;
+            if (corners is not null) // small text and icons on it: calmer than the bare glass
+                _content.Background = new SolidColorBrush(WidgetWindow.UsesDarkText(luminance) ? Color.FromArgb(0x78, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x78, 0x18, 0x18, 0x1C));
+            Corners.Shape(_content, radius, w, h);
             TextElement.SetForeground(this, WidgetWindow.UsesDarkText(luminance) ? WidgetWindow.DarkText : WidgetWindow.LightText);
         }
     }
 }
+
+/// <summary>What the dock tells the widgets to save.</summary>
+internal sealed record DockLists(List<DockPin> Pins, List<string>? Tray);
 
 internal static class TaskbarExtensions
 {

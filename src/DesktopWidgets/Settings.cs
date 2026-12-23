@@ -51,6 +51,16 @@ public enum TextColor
     White,
 }
 
+/// <summary>An app pinned to the dock.</summary>
+public sealed class DockPin
+{
+    public string Key { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? AppId { get; set; }
+    public string? Exe { get; set; }
+    public string? Shortcut { get; set; }
+}
+
 public sealed class AppSettings
 {
     public List<WidgetConfig> Widgets { get; set; } = new();
@@ -76,6 +86,8 @@ public sealed class AppSettings
     public bool TaskbarDemo { get; set; } // the demo taskbar (TaskbarWindow.cs), in its own process
     public int? TaskbarSize { get; set; } // the dock's height; null: fitted to the Windows taskbar's space
     public int? TaskbarMargin { get; set; } // from the bottom of the screen; null: centred in that space
+    public List<DockPin>? DockPins { get; set; } // the dock's pinned apps in order; null: not yet taken over from Windows
+    public List<string>? DockTray { get; set; } // notification icons shown in the dock; null: as Windows has them
     public bool TaskbarReserve { get; set; } = true; // maximized windows end above the dock and follow its size
     public PlateColor PlateColor { get; set; } = PlateColor.White; // the squircle under each dock icon
     public int PlateHue { get; set; } = 210; // PlateColor.Custom, 0 .. 360

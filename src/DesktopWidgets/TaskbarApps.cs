@@ -19,7 +19,10 @@ internal sealed class TaskbarApp
     public string? AppId { get; init; }
     public string? Exe { get; init; }
     public string? Shortcut { get; init; }
+    public DockPin? Pin { get; init; }
     public List<IntPtr> Windows { get; } = new();
+
+    public DockPin ToPin() => Pin ?? new DockPin { Key = Key, Name = Name, AppId = AppId, Exe = Exe };
 
     /// <summary>Same app: the same app id, or the same exe when either side has no app id.</summary>
     public bool Matches(string? appId, string? exe) =>
@@ -31,8 +34,10 @@ internal sealed class TaskbarApp
     {
         try
         {
-            if (Shortcut is not null)
+            if (Shortcut is not null && File.Exists(Shortcut))
                 Process.Start(new ProcessStartInfo(Shortcut) { UseShellExecute = true })?.Dispose();
+            else if (AppId is not null && TaskbarApps.IsInstalled(AppId)) // a web app's exe is just the browser
+                Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{AppId}") { UseShellExecute = true })?.Dispose();
             else if (Exe is not null && !Exe.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) && !Exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
                 Process.Start(new ProcessStartInfo(Exe) { UseShellExecute = true })?.Dispose();
             else if (AppId is not null)
@@ -45,7 +50,7 @@ internal sealed class TaskbarApp
     }
 }
 
-/// <summary>What the Windows taskbar would list: its pinned shortcuts, then running apps grouped by app. Read only.</summary>
+/// <summary>What the dock lists: its pinned apps, then the other running ones, grouped by app.</summary>
 internal static class TaskbarApps
 {
     private const string ExplorerId = "Microsoft.Windows.Explorer";
@@ -55,9 +60,10 @@ internal static class TaskbarApps
     private static readonly Dictionary<string, ImageSource?> Icons = new(StringComparer.OrdinalIgnoreCase);
     private static List<string> _order = new(); // keys of unpinned apps, in the order they were first seen
 
-    public static List<TaskbarApp> Read()
+    public static List<TaskbarApp> Read(List<DockPin> pins)
     {
-        var apps = Pinned();
+        // Fresh objects each time: the window lists are filled in per read.
+        var apps = pins.Select(p => new TaskbarApp { Key = p.Key, Name = p.Name, AppId = p.AppId, Exe = p.Exe, Shortcut = p.Shortcut, Pin = p }).ToList();
         var running = new List<TaskbarApp>();
         foreach (var hwnd in AppWindows())
         {
@@ -81,32 +87,56 @@ internal static class TaskbarApps
         return apps;
     }
 
-    private static List<TaskbarApp> _pinned = new();
-    private static long _pinnedStamp = -1;
+    /// <summary>The order of the apps that run without being pinned.</summary>
+    public static void SetOrder(IEnumerable<string> keys) => _order = keys.ToList();
 
-    /// <summary>The classic pinned shortcuts, in taskbar order. Pinned Store apps have no shortcut and are not listed yet.</summary>
-    private static List<TaskbarApp> Pinned()
+    /// <summary>
+    /// What is pinned to the Windows taskbar, to start from. The shortcuts are copied, as Windows deletes its own
+    /// when an app is unpinned there. Pinned Store apps have no shortcut and are not found.
+    /// </summary>
+    public static List<DockPin> Import()
     {
-        var stamp = Directory.Exists(PinnedFolder) ? Directory.GetLastWriteTimeUtc(PinnedFolder).Ticks : 0;
-        var order = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband", "Favorites", null) as byte[] ?? Array.Empty<byte>();
-        stamp ^= order.Length;
-        foreach (var b in order)
-            stamp = unchecked(stamp * 31 + b);
-        if (stamp != _pinnedStamp)
+        var pins = new List<DockPin>();
+        try
         {
-            _pinnedStamp = stamp;
-            _pinned = new List<TaskbarApp>();
-            if (Directory.Exists(PinnedFolder))
+            var order = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband", "Favorites", null) as byte[] ?? Array.Empty<byte>();
+            var copies = Path.Combine(SettingsStore.Dir, "pinned");
+            Directory.CreateDirectory(copies);
+            foreach (var file in Directory.GetFiles(PinnedFolder, "*.lnk").OrderBy(f => Position(order, Path.GetFileName(f))))
             {
-                foreach (var file in Directory.GetFiles(PinnedFolder, "*.lnk").OrderBy(f => Position(order, Path.GetFileName(f))))
-                {
-                    var (appId, target) = ReadShortcut(file);
-                    _pinned.Add(new TaskbarApp { Key = file, Name = Path.GetFileNameWithoutExtension(file), AppId = appId, Exe = target, Shortcut = file });
-                }
+                var (appId, target) = ReadShortcut(file);
+                var copy = Path.Combine(copies, Path.GetFileName(file));
+                File.Copy(file, copy, overwrite: true);
+                pins.Add(new DockPin { Key = copy, Name = Path.GetFileNameWithoutExtension(file), AppId = appId, Exe = target, Shortcut = copy });
             }
         }
-        // Fresh objects each time: the window lists are filled in per read.
-        return _pinned.Select(p => new TaskbarApp { Key = p.Key, Name = p.Name, AppId = p.AppId, Exe = p.Exe, Shortcut = p.Shortcut }).ToList();
+        catch (Exception)
+        {
+            // Nothing pinned, or no access: apps can be pinned here.
+        }
+        return pins;
+    }
+
+    /// <summary>Whether Windows can start the app by its id.</summary>
+    public static bool IsInstalled(string appId)
+    {
+        var id = typeof(IShellItemImageFactory).GUID;
+        if (SHCreateItemFromParsingName("shell:AppsFolder\\" + appId, IntPtr.Zero, ref id, out var item) != 0)
+            return false;
+        Marshal.ReleaseComObject(item);
+        return true;
+    }
+
+    public static string? ExePath(uint pid)
+    {
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == IntPtr.Zero)
+            return null;
+        var buffer = new StringBuilder(1024);
+        var size = (uint)buffer.Capacity;
+        var path = QueryFullProcessImageName(process, 0, buffer, ref size) ? buffer.ToString() : null;
+        CloseHandle(process);
+        return path;
     }
 
     /// <summary>The taskbar's own order list holds the shortcut names as UTF-16; where a name is in it is its place.</summary>

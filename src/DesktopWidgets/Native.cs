@@ -210,6 +210,12 @@ internal static class Native
         return false;
     }
 
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern bool GetWorkArea(int action, int param, out RECT area, int flags);
+
+    /// <summary>What maximized windows get on the main monitor, in screen pixels.</summary>
+    public static RECT WorkArea() => GetWorkArea(0x0030, 0, out var area, 0) ? area : PrimaryMonitor();
+
     /// <summary>The main monitor in screen pixels.</summary>
     public static RECT PrimaryMonitor() => new() { Right = GetSystemMetrics(0), Bottom = GetSystemMetrics(1) };
 

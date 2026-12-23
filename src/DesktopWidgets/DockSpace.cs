@@ -22,7 +22,8 @@ internal sealed class DockSpace : IDisposable
     private readonly Func<int?> _top; // where windows have to end, in screen pixels; null: no space is kept
     private readonly int _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private bool _registered;
-    private Native.RECT _rect;
+    private int _thickness = -1; // of the strip set last; -1: none yet
+    private int _tries;
 
     public DockSpace(Func<int?> top)
     {
@@ -32,8 +33,10 @@ internal sealed class DockSpace : IDisposable
         {
             if (msg == _taskbarCreated)
                 _registered = false; // Explorer restarted and knows no app bars
-            if (msg == _taskbarCreated || msg == CallbackMessage && wParam.ToInt64() == ABN_POSCHANGED)
+            if (msg == _taskbarCreated)
                 Update();
+            else if (msg == CallbackMessage && wParam.ToInt64() == ABN_POSCHANGED)
+                Settle(250); // without a new set of tries, or two bars could answer each other forever
             return IntPtr.Zero;
         });
         _settle.Tick += (_, _) =>
@@ -46,8 +49,14 @@ internal sealed class DockSpace : IDisposable
     /// <summary>Follows the dock shortly after its last change: every step moves all maximized windows.</summary>
     public void Update()
     {
+        _tries = 0;
+        Settle(250);
+    }
+
+    private void Settle(int ms)
+    {
         _settle.Stop();
-        _settle.Interval = TimeSpan.FromMilliseconds(250);
+        _settle.Interval = TimeSpan.FromMilliseconds(ms);
         _settle.Start();
     }
 
@@ -65,21 +74,57 @@ internal sealed class DockSpace : IDisposable
         {
             data.Message = CallbackMessage;
             SHAppBarMessage(ABM_NEW, ref data);
-            (_registered, _rect) = (true, default);
+            (_registered, _thickness) = (true, -1);
         }
-        // Other app bars may already take some of the space; ours goes on top of them.
+        // Other app bars take space too, above or below ours, and Explorer lets go of its taskbar's a moment late.
+        // So go by where windows really end, and correct the strip until that is right.
+        var error = Native.WorkArea().Bottom - top;
+        if (_thickness >= 0 && error == 0 || ++_tries > 10)
+            return;
+        Settle(400);
+        if (_thickness == 0 && error < 0)
+            return; // others take more than that by themselves, so far
         var screen = Native.PrimaryMonitor();
         data.Edge = ABE_BOTTOM;
         data.Rect = new Native.RECT { Left = screen.Left, Top = top, Right = screen.Right, Bottom = screen.Bottom };
-        SHAppBarMessage(ABM_QUERYPOS, ref data);
-        data.Rect.Top = Math.Min(top, data.Rect.Bottom);
-        if (data.Rect.Equals(_rect))
-            return; // setting it notifies all other app bars, which would answer in turn
-        _rect = data.Rect;
-        SHAppBarMessage(ABM_SETPOS, ref data);
-        // Explorer lets go of its taskbar's space a moment later, so look again until nothing changes.
-        _settle.Interval = TimeSpan.FromMilliseconds(600);
-        _settle.Start();
+        Position(ABM_QUERYPOS, ref data);
+        _thickness = Math.Clamp(_thickness < 0 ? data.Rect.Bottom - top : _thickness + error, 0, screen.Bottom - top);
+        data.Rect.Top = data.Rect.Bottom - _thickness;
+        Position(ABM_SETPOS, ref data);
+    }
+
+    /// <summary>
+    /// SHAppBarMessage for the calls that carry a rectangle, sent straight to Explorer's taskbar. The function itself
+    /// would send them to the dock's own stand-in for it (see TrayArea) with a plain pointer, as that is in the same
+    /// process, and Explorer can't follow it. The others hold no pointer and are passed on as they are.
+    /// </summary>
+    private static void Position(int message, ref AppBarData data)
+    {
+        var tray = WindowsTaskbar.Tray;
+        GetWindowThreadProcessId(tray, out var explorer);
+        if (tray == IntPtr.Zero || explorer == 0)
+            return;
+        var bar = new SentAppBar { Size = 40, Window = data.Window.ToInt32(), Message = data.Message, Edge = data.Edge, Rect = data.Rect };
+        var block = SHAllocShared(ref bar, bar.Size, explorer);
+        if (block == IntPtr.Zero)
+            return;
+        var body = Marshal.AllocHGlobal(Marshal.SizeOf<SentMessage>());
+        try
+        {
+            Marshal.StructureToPtr(new SentMessage { Bar = bar, Call = message, Block = block, Process = explorer }, body, false);
+            var copy = new CopyData { Length = Marshal.SizeOf<SentMessage>(), Data = body };
+            SendMessageTimeout(tray, 0x004A, data.Window, ref copy, 2, 3000, out _); // WM_COPYDATA
+            var changed = SHLockShared(block, explorer);
+            if (changed == IntPtr.Zero)
+                return;
+            data.Rect = Marshal.PtrToStructure<SentAppBar>(changed).Rect;
+            SHUnlockShared(changed);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(body);
+            SHFreeShared(block, explorer);
+        }
     }
 
     private void Remove()
@@ -123,7 +168,7 @@ internal sealed class DockSpace : IDisposable
     {
         try
         {
-            if (!File.Exists(Note) || Native.FindWindow("Shell_TrayWnd", null) == IntPtr.Zero)
+            if (!File.Exists(Note) || WindowsTaskbar.Tray == IntPtr.Zero)
                 return;
             SetState(State() & ~ABS_AUTOHIDE);
             File.Delete(Note);
@@ -142,7 +187,7 @@ internal sealed class DockSpace : IDisposable
 
     private static void SetState(int state)
     {
-        var data = new AppBarData { Size = Marshal.SizeOf<AppBarData>(), Window = Native.FindWindow("Shell_TrayWnd", null), Param = new IntPtr(state) };
+        var data = new AppBarData { Size = Marshal.SizeOf<AppBarData>(), Window = WindowsTaskbar.Tray, Param = new IntPtr(state) };
         SHAppBarMessage(ABM_SETSTATE, ref data);
     }
 
@@ -159,6 +204,49 @@ internal sealed class DockSpace : IDisposable
         public Native.RECT Rect;
         public IntPtr Param;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SentAppBar // 40 bytes: APPBARDATA with a 32 bit window
+    {
+        public int Size, Window, Message, Edge;
+        public Native.RECT Rect;
+        public long Param;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SentMessage // 64 bytes
+    {
+        public SentAppBar Bar;
+        public int Call;
+        public IntPtr Block;
+        public uint Process;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CopyData
+    {
+        public IntPtr Kind;
+        public int Length;
+        public IntPtr Data;
+    }
+
+    [DllImport("shlwapi.dll")]
+    private static extern IntPtr SHAllocShared(ref SentAppBar data, int size, uint process);
+
+    [DllImport("shlwapi.dll")]
+    private static extern IntPtr SHLockShared(IntPtr block, uint process);
+
+    [DllImport("shlwapi.dll")]
+    private static extern bool SHUnlockShared(IntPtr data);
+
+    [DllImport("shlwapi.dll")]
+    private static extern bool SHFreeShared(IntPtr block, uint process);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, int message, IntPtr wParam, ref CopyData data, uint flags, uint ms, out IntPtr result);
 
     [DllImport("shell32.dll")]
     private static extern IntPtr SHAppBarMessage(int message, ref AppBarData data);

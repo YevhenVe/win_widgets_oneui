@@ -82,6 +82,10 @@
     "PlateHue": "Color: {0}°",
     "PlateLightness": "Lightness: {0}%",
     "PlateOpacity": "Opacity: {0}%",
-    "TaskbarReserve": "Maximized windows make room for it"
+    "TaskbarReserve": "Maximized windows make room for it",
+    "TaskbarPin": "Pin to the dock",
+    "TaskbarUnpin": "Unpin from the dock",
+    "TrayHint": "Drag icons to the dock to keep them there, or out of it to hide them",
+    "TrayWindows": "Open the hidden icons of Windows"
   }
 }
