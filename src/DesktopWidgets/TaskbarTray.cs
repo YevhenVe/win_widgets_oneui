@@ -211,86 +211,55 @@ internal sealed partial class TaskbarWindow
     {
         if (_panel is not null)
         {
-            _panel.Close();
+            _panel.Dismiss();
             return;
         }
         if (DateTime.UtcNow - _panelClosed < TimeSpan.FromMilliseconds(250))
             return; // this very click has just closed it
         _panel = new TrayPanel(this);
-        _panel.Closed += (_, _) => (_panel, _panelClosed) = (null, DateTime.UtcNow);
+        _panel.Closed += (_, _) =>
+        {
+            (_panel, _panelClosed) = (null, DateTime.UtcNow);
+            MemoryTrim.Schedule();
+        };
         UpdateTray();
-        _panel.Open();
+        _panel.Show();
+        if (!_panel.Activate())
+            Native.SetForegroundWindow(new WindowInteropHelper(_panel).Handle);
     }
 
-    private sealed class TrayPanel : Window
+    private sealed class TrayPanel : CardWindow
     {
-        private const double Room = 20, CellSize = 40;
+        private const double CellSize = 40;
         private const int Columns = 6;
         private readonly TaskbarWindow _owner;
-        private readonly GlassPill _glass = new(HorizontalAlignment.Center) { VerticalAlignment = VerticalAlignment.Center, MinWidth = 180, MinHeight = 60 };
-        private readonly WrapPanel _icons = new() { MaxWidth = Columns * CellSize, Margin = new Thickness(0, 9, 0, 9) };
-        private readonly TextBlock _hint = new() { Text = Strings.TrayHint, FontSize = 11.5, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, MaxWidth = 220, TextAlignment = TextAlignment.Center, Margin = new Thickness(6, 8, 6, 10) };
-        private LiquidGlass.Source? _behind;
-        private bool _closing;
+        private readonly WrapPanel _icons = new() { MaxWidth = Columns * CellSize, Margin = new Thickness(0, 0, 0, 8), HorizontalAlignment = HorizontalAlignment.Center };
 
-        public TrayPanel(TaskbarWindow owner)
+        public TrayPanel(TaskbarWindow owner) : base(owner, () => owner.ScreenRect(owner._arrow), 1)
         {
             _owner = owner;
-            WindowStyle = WindowStyle.None;
-            AllowsTransparency = true;
-            Background = Brushes.Transparent;
-            ResizeMode = ResizeMode.NoResize;
-            ShowInTaskbar = false;
-            Topmost = true;
-            SizeToContent = SizeToContent.WidthAndHeight;
-            WindowStartupLocation = WindowStartupLocation.Manual;
+            Title = "Hidden icons";
             FontFamily = owner.FontFamily;
-            _glass.Margin = new Thickness(Room);
-            _icons.HorizontalAlignment = HorizontalAlignment.Center;
-            _glass.Child = new StackPanel { Children = { _icons, _hint } };
-            Content = new Grid { Children = { _glass } };
-            SizeChanged += (_, _) => Place();
-            Closing += (_, _) => _closing = true;
-            Deactivated += (_, _) =>
+            BodyPadding = new Thickness(12);
+            Body = new StackPanel
             {
-                if (!_closing && _owner._trayDrag is null)
-                    Close();
-            };
-            KeyDown += (_, e) =>
-            {
-                if (e.Key == Key.Escape)
-                    Close();
+                MinWidth = 180,
+                Children =
+                {
+                    _icons,
+                    new TextBlock { Text = Strings.TrayHint, FontSize = 11.5, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, MaxWidth = 220, TextAlignment = TextAlignment.Center },
+                },
             };
         }
 
-        public void Fill(List<TrayItem> items) => _owner.Fill(_icons, items, CellSize, 20, (FrameworkElement)Content);
+        // Dragging an icon to the dock takes the focus away.
+        protected override bool StaysOpen => _owner._trayDrag is not null;
 
-        public void Open()
+        public void Fill(List<TrayItem> items)
         {
-            Opacity = 0;
-            Show();
-            var hwnd = new WindowInteropHelper(this).Handle;
-            Native.SetToolWindow(hwnd);
-            Place();
-            Opacity = 1;
-            if (!Activate())
-                Native.SetForegroundWindow(hwnd);
-        }
-
-        /// <summary>Centred above the arrow, growing upwards.</summary>
-        private void Place()
-        {
-            if (!IsLoaded || _owner.ScreenRect(_owner._arrow) is not { } arrow || _owner.ScreenRect(_owner._dock) is not { } dock)
-                return;
-            var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
-            Left = Math.Clamp((arrow.Left + arrow.Right) / 2.0 / dpi - ActualWidth / 2, -Room, SystemParameters.PrimaryScreenWidth - ActualWidth + Room);
-            Top = dock.Top / dpi - 8 - ActualHeight + Room;
-            UpdateLayout();
-            var a = _glass.PointToScreen(new Point(0, 0));
-            var b = _glass.PointToScreen(new Point(_glass.ActualWidth, _glass.ActualHeight));
-            var rect = new Native.RECT { Left = (int)Math.Round(a.X), Top = (int)Math.Round(a.Y), Right = (int)Math.Round(b.X), Bottom = (int)Math.Round(b.Y) };
-            _behind = Native.AnyAppWindowOver(new List<Native.RECT> { rect }) ? _owner.Capture(rect, new WindowInteropHelper(this).Handle) : null;
-            _glass.UpdateLook(rect, _behind, 22);
+            _owner.Fill(_icons, items, CellSize, 20, (FrameworkElement)Content);
+            // Icons in the dock move the arrow, even when the panel keeps its size.
+            Dispatcher.InvokeAsync(Reposition, DispatcherPriority.Loaded);
         }
     }
 }

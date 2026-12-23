@@ -802,14 +802,14 @@ internal sealed partial class TaskbarWindow : Window
         }
 
         /// <summary>Redraws the pill at <paramref name="rect"/> over the wallpaper, or over <paramref name="behind"/> when given.</summary>
-        public void UpdateLook(Native.RECT? rect, LiquidGlass.Source? behind, double? corners = null)
+        public void UpdateLook(Native.RECT? rect, LiquidGlass.Source? behind)
         {
             double w = ActualWidth, h = ActualHeight;
             if (rect is not { } r || w <= 0 || h <= 0)
                 return;
             var settings = SettingsStore.Current;
-            var share = corners is null ? h / WidgetWindow.PillHeight : 1; // the widgets' proportions at this height
-            var radius = corners ?? WidgetWindow.PillRadius * share;
+            var share = h / WidgetWindow.PillHeight; // the widgets' proportions at this height
+            var radius = WidgetWindow.PillRadius * share;
             var pixels = (r.Bottom - r.Top) / h;
 
             Corners.Shape(_frostLayer, radius, w, h);
@@ -823,7 +823,7 @@ internal sealed partial class TaskbarWindow : Window
             Brush background = Brushes.Transparent;
             var area = Backdrop.Map(r);
             if (behind is not null)
-                luminance = CalendarWindow.Luminance(behind, r);
+                luminance = CardWindow.Luminance(behind, r);
             else if (Backdrop.Image is not null)
                 luminance = Backdrop.Luminance(area);
             if ((behind is not null || settings.LiquidGlass) &&

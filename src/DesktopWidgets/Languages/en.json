@@ -120,7 +120,7 @@
     "TaskbarReserveHint": "They end above the taskbar and follow its size",
     "PlateCustomHint": "For your own color",
     "TaskbarAnimation": "Animation",
-    "TaskbarAnimationHint": "Icons rise under the mouse and slide when moved",
+    "TaskbarAnimationHint": "Icons rise under the mouse, the calendar and the hidden icons grow open",
     "DockButtonsHeader": "Buttons",
     "DockSound": "Sound",
     "NetworkWiFi": "Wi-Fi",

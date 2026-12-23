@@ -120,7 +120,7 @@
     "TaskbarReserveHint": "Вони закінчуються над панеллю й змінюються разом з її розміром",
     "PlateCustomHint": "Для свого кольору",
     "TaskbarAnimation": "Анімація",
-    "TaskbarAnimationHint": "Іконки піднімаються під мишею й плавно зсуваються",
+    "TaskbarAnimationHint": "Іконки піднімаються під мишею, календар і приховані значки плавно розгортаються",
     "DockButtonsHeader": "Кнопки",
     "DockSound": "Звук",
     "NetworkWiFi": "Wi-Fi",
