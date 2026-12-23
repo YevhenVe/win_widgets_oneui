@@ -137,7 +137,7 @@ internal static class Native
     public static extern bool IsWindowVisible(IntPtr hWnd);
 
     [DllImport("user32.dll")]
-    private static extern bool IsIconic(IntPtr hWnd);
+    public static extern bool IsIconic(IntPtr hWnd);
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -154,7 +154,7 @@ internal static class Native
     /// here: hidden IME windows jump to another part of the list, so a walk up from the desktop can land
     /// on windows near the top.
     /// </summary>
-    private static List<IntPtr> TopToBottom()
+    internal static List<IntPtr> TopToBottom()
     {
         var list = new List<IntPtr>(512);
         EnumWindows((h, _) =>
@@ -178,6 +178,61 @@ internal static class Native
             return false;
         return DwmGetWindowAttribute(h, DWMWA_CLOAKED, out var cloaked, sizeof(int)) != 0 || cloaked == 0;
     }
+
+    public static bool IsCloaked(IntPtr h) =>
+        DwmGetWindowAttribute(h, DWMWA_CLOAKED, out var cloaked, sizeof(int)) == 0 && cloaked != 0;
+
+    public static string ClassName(IntPtr hwnd)
+    {
+        var name = new System.Text.StringBuilder(256);
+        GetClassName(hwnd, name, name.Capacity);
+        return name.ToString();
+    }
+
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static extern int DwmGetWindowRect(IntPtr hwnd, int attribute, out RECT value, int size);
+
+    private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9; // without the invisible resize borders
+
+    /// <summary>Whether an app window covers part of any of the rectangles (physical pixels).</summary>
+    public static bool AnyAppWindowOver(List<RECT> areas)
+    {
+        foreach (var h in TopToBottom())
+        {
+            if (!IsAppWindow(h) || IsDesktop(h) || DwmGetWindowRect(h, DWMWA_EXTENDED_FRAME_BOUNDS, out var w, Marshal.SizeOf<RECT>()) != 0)
+                continue;
+            foreach (var a in areas)
+            {
+                if (w.Left < a.Right && w.Right > a.Left && w.Top < a.Bottom && w.Bottom > a.Top)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Whether a window other than the desktop fills its whole monitor (a game, a video).</summary>
+    public static bool IsFullScreen(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || IsDesktop(hwnd) || !GetWindowRect(hwnd, out var w))
+            return false;
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ref info);
+        var m = info.rcMonitor;
+        return w.Left <= m.Left && w.Top <= m.Top && w.Right >= m.Right && w.Bottom >= m.Bottom;
+    }
+
+    /// <summary>A bitmap's pixels as top-down BGRA; null if it could not be read.</summary>
+    public static byte[]? BitmapPixels(IntPtr bitmap, int w, int h)
+    {
+        var info = new BITMAPINFOHEADER { biSize = Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+        var pixels = new byte[w * h * 4];
+        var screen = GetDC(IntPtr.Zero);
+        var lines = GetDIBits(screen, bitmap, 0, (uint)h, pixels, ref info, 0);
+        ReleaseDC(IntPtr.Zero, screen);
+        return lines == h ? pixels : null;
+    }
+
+    public static void DeleteBitmap(IntPtr bitmap) => DeleteObject(bitmap);
 
     /// <summary>The lowest app window above the desktop: a widget placed right under it is under every app. Zero when none is open.</summary>
     public static IntPtr LowestAppWindow(IntPtr progman)

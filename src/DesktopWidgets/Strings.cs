@@ -220,6 +220,17 @@ public static class Strings
     public static string CheckAutomatically => S();
     public static string UpdateTo(string version) => F("UpdateTo", version);
 
+    // Demo taskbar
+    public static string TaskbarDemo => S();
+    public static string TaskbarTurnOff => S();
+    public static string TaskbarStart => S();
+    public static string TaskbarSearch => S();
+    public static string TaskbarTaskView => S();
+    public static string TaskbarQuickSettings => S();
+    public static string TaskbarNotifications => S();
+    public static string TaskbarClose => S();
+    public static string TaskbarCloseAll => S();
+
     // Updates
     public static string UpdateAvailableTitle(string version) => F("UpdateAvailableTitle", version);
     public static string UpdateNoticeText => S();

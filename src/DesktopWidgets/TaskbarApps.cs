@@ -1,0 +1,344 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+
+namespace DesktopWidgets;
+
+/// <summary>One taskbar button: a pinned app, a running one, or both.</summary>
+internal sealed class TaskbarApp
+{
+    public required string Key { get; init; }
+    public required string Name { get; init; }
+    public string? AppId { get; init; }
+    public string? Exe { get; init; }
+    public string? Shortcut { get; init; }
+    public List<IntPtr> Windows { get; } = new();
+
+    /// <summary>Same app: the same app id, or the same exe when either side has no app id.</summary>
+    public bool Matches(string? appId, string? exe) =>
+        AppId is not null && appId is not null
+            ? AppId.Equals(appId, StringComparison.OrdinalIgnoreCase)
+            : Exe is not null && Exe.Equals(exe, StringComparison.OrdinalIgnoreCase);
+
+    public void Launch()
+    {
+        try
+        {
+            if (Shortcut is not null)
+                Process.Start(new ProcessStartInfo(Shortcut) { UseShellExecute = true })?.Dispose();
+            else if (Exe is not null && !Exe.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) && !Exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
+                Process.Start(new ProcessStartInfo(Exe) { UseShellExecute = true })?.Dispose();
+            else if (AppId is not null)
+                Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{AppId}") { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception)
+        {
+            // Missing target or a cancelled elevation prompt.
+        }
+    }
+}
+
+/// <summary>What the Windows taskbar would list: its pinned shortcuts, then running apps grouped by app. Read only.</summary>
+internal static class TaskbarApps
+{
+    private const string ExplorerId = "Microsoft.Windows.Explorer";
+    private static readonly string PinnedFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+    private static readonly Dictionary<string, ImageSource?> Icons = new(StringComparer.OrdinalIgnoreCase);
+    private static List<string> _order = new(); // keys of unpinned apps, in the order they were first seen
+
+    public static List<TaskbarApp> Read()
+    {
+        var apps = Pinned();
+        var running = new List<TaskbarApp>();
+        foreach (var hwnd in AppWindows())
+        {
+            var (appId, exe) = Identify(hwnd);
+            if (appId is null && exe is null)
+                continue;
+            var app = apps.Concat(running).FirstOrDefault(a => a.Matches(appId, exe));
+            if (app is null)
+            {
+                app = new TaskbarApp { Key = appId ?? exe!, Name = ExeName(exe) ?? Title(hwnd), AppId = appId, Exe = exe };
+                running.Add(app);
+            }
+            app.Windows.Add(hwnd);
+        }
+        // EnumWindows goes by z-order, which changes with every click; buttons and windows must not jump around.
+        _order = _order.Where(k => running.Any(a => a.Key == k)).ToList();
+        _order.AddRange(running.Select(a => a.Key).Where(k => !_order.Contains(k)).Distinct().ToList());
+        apps.AddRange(running.OrderBy(a => _order.IndexOf(a.Key)));
+        foreach (var app in apps)
+            app.Windows.Sort((a, b) => a.ToInt64().CompareTo(b.ToInt64()));
+        return apps;
+    }
+
+    private static List<TaskbarApp> _pinned = new();
+    private static long _pinnedStamp = -1;
+
+    /// <summary>The classic pinned shortcuts, in taskbar order. Pinned Store apps have no shortcut and are not listed yet.</summary>
+    private static List<TaskbarApp> Pinned()
+    {
+        var stamp = Directory.Exists(PinnedFolder) ? Directory.GetLastWriteTimeUtc(PinnedFolder).Ticks : 0;
+        var order = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband", "Favorites", null) as byte[] ?? Array.Empty<byte>();
+        stamp ^= order.Length;
+        foreach (var b in order)
+            stamp = unchecked(stamp * 31 + b);
+        if (stamp != _pinnedStamp)
+        {
+            _pinnedStamp = stamp;
+            _pinned = new List<TaskbarApp>();
+            if (Directory.Exists(PinnedFolder))
+            {
+                foreach (var file in Directory.GetFiles(PinnedFolder, "*.lnk").OrderBy(f => Position(order, Path.GetFileName(f))))
+                {
+                    var (appId, target) = ReadShortcut(file);
+                    _pinned.Add(new TaskbarApp { Key = file, Name = Path.GetFileNameWithoutExtension(file), AppId = appId, Exe = target, Shortcut = file });
+                }
+            }
+        }
+        // Fresh objects each time: the window lists are filled in per read.
+        return _pinned.Select(p => new TaskbarApp { Key = p.Key, Name = p.Name, AppId = p.AppId, Exe = p.Exe, Shortcut = p.Shortcut }).ToList();
+    }
+
+    /// <summary>The taskbar's own order list holds the shortcut names as UTF-16; where a name is in it is its place.</summary>
+    private static int Position(byte[] order, string file)
+    {
+        var at = order.AsSpan().IndexOf(Encoding.Unicode.GetBytes(file));
+        return at < 0 ? int.MaxValue : at;
+    }
+
+    private static string? ExeName(string? exe)
+    {
+        if (exe is null || exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
+            return null;
+        try
+        {
+            var description = FileVersionInfo.GetVersionInfo(exe).FileDescription;
+            return string.IsNullOrWhiteSpace(description) ? Path.GetFileNameWithoutExtension(exe) : description.Trim();
+        }
+        catch (Exception)
+        {
+            return Path.GetFileNameWithoutExtension(exe);
+        }
+    }
+
+    // Windows
+
+    private static List<IntPtr> AppWindows() => Native.TopToBottom().Where(IsTaskbarWindow).ToList();
+
+    /// <summary>The taskbar's rule: visible on this desktop, and either unowned and not a tool window, or marked as an app window.</summary>
+    private static bool IsTaskbarWindow(IntPtr h)
+    {
+        if (!Native.IsWindowVisible(h) || Native.IsCloaked(h) || GetWindowTextLength(h) == 0)
+            return false;
+        var ex = Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE).ToInt64();
+        if ((ex & Native.WS_EX_APPWINDOW) != 0)
+            return true;
+        return (ex & (Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE)) == 0 && Native.GetWindow(h, GW_OWNER) == IntPtr.Zero;
+    }
+
+    private static (string? AppId, string? Exe) Identify(IntPtr hwnd)
+    {
+        string? exe = null, appId = null;
+        GetWindowThreadProcessId(hwnd, out var pid);
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process != IntPtr.Zero)
+        {
+            var buffer = new StringBuilder(1024);
+            var size = (uint)buffer.Capacity;
+            if (QueryFullProcessImageName(process, 0, buffer, ref size))
+                exe = buffer.ToString();
+            size = 256;
+            buffer.Clear();
+            if (GetApplicationUserModelId(process, ref size, buffer) == 0)
+                appId = buffer.ToString();
+            CloseHandle(process);
+        }
+        var id = typeof(IPropertyStore).GUID;
+        if (SHGetPropertyStoreForWindow(hwnd, ref id, out var store) == 0)
+            appId = ReadString(store, AppIdKey) ?? appId;
+        if (appId is null && Native.ClassName(hwnd) == "CabinetWClass")
+            appId = ExplorerId;
+        return (appId, exe);
+    }
+
+    private static (string? AppId, string? Target) ReadShortcut(string file)
+    {
+        var id = typeof(IPropertyStore).GUID;
+        if (SHGetPropertyStoreFromParsingName(file, IntPtr.Zero, 0, ref id, out var store) != 0)
+            return (null, null);
+        var target = ReadString(store, LinkTargetKey, release: false);
+        var appId = ReadString(store, AppIdKey);
+        if (appId is null && Path.GetFileNameWithoutExtension(file) == "File Explorer")
+            appId = ExplorerId;
+        return (appId, target);
+    }
+
+    public static string Title(IntPtr hwnd)
+    {
+        var text = new StringBuilder(GetWindowTextLength(hwnd) + 1);
+        GetWindowText(hwnd, text, text.Capacity);
+        return text.ToString();
+    }
+
+    public static void Activate(IntPtr hwnd)
+    {
+        if (Native.IsIconic(hwnd))
+            ShowWindowAsync(hwnd, SW_RESTORE);
+        Native.SetForegroundWindow(hwnd);
+    }
+
+    public static void Minimize(IntPtr hwnd) => ShowWindowAsync(hwnd, SW_MINIMIZE);
+
+    public static void Close(IntPtr hwnd) => PostMessage(hwnd, WM_SYSCOMMAND, new IntPtr(SC_CLOSE), IntPtr.Zero);
+
+    // Icons
+
+    public static ImageSource? Icon(TaskbarApp app)
+    {
+        if (Icons.TryGetValue(app.Key, out var icon))
+            return icon;
+        icon = (app.Shortcut is not null ? ShellIcon(app.Shortcut) : null)
+            ?? (app.AppId is not null ? ShellIcon("shell:AppsFolder\\" + app.AppId) : null)
+            ?? (app.Exe is not null ? ShellIcon(app.Exe) : null);
+        return Icons[app.Key] = icon;
+    }
+
+    private static ImageSource? ShellIcon(string path)
+    {
+        const int size = 64;
+        var id = typeof(IShellItemImageFactory).GUID;
+        if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out var factory) != 0)
+            return null;
+        try
+        {
+            if (factory.GetImage(new SIZE { cx = size, cy = size }, SIIGBF_ICONONLY, out var bitmap) != 0)
+                return null;
+            try
+            {
+                if (Native.BitmapPixels(bitmap, size, size) is not { } pixels)
+                    return null;
+                var image = BitmapSource.Create(size, size, 96, 96, PixelFormats.Pbgra32, null, pixels, size * 4);
+                image.Freeze();
+                return image;
+            }
+            finally
+            {
+                Native.DeleteBitmap(bitmap);
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(factory);
+        }
+    }
+
+    // Interop
+
+    private const uint GW_OWNER = 4;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const int SW_MINIMIZE = 6, SW_RESTORE = 9;
+    private const int WM_SYSCOMMAND = 0x0112, SC_CLOSE = 0xF060;
+    private const int SIIGBF_ICONONLY = 0x4;
+    private static readonly PROPERTYKEY AppIdKey = new() { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
+    private static readonly PROPERTYKEY LinkTargetKey = new() { fmtid = new Guid("B9B4B3FC-2B51-4A42-B5D8-324146AFCF25"), pid = 2 };
+
+    private static string? ReadString(IPropertyStore store, PROPERTYKEY key, bool release = true)
+    {
+        try
+        {
+            if (store.GetValue(ref key, out var value) != 0)
+                return null;
+            var text = value.vt == 31 ? Marshal.PtrToStringUni(value.pointer) : null; // VT_LPWSTR
+            PropVariantClear(ref value);
+            return string.IsNullOrEmpty(text) ? null : text;
+        }
+        finally
+        {
+            if (release)
+                Marshal.ReleaseComObject(store);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPERTYKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPVARIANT
+    {
+        public ushort vt, r1, r2, r3;
+        public IntPtr pointer, pointer2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SIZE
+    {
+        public int cx, cy;
+    }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PROPERTYKEY key);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
+    }
+
+    [ComImport, Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItemImageFactory
+    {
+        [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr bitmap);
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PROPVARIANT value);
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, out IPropertyStore store);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr context, int flags, ref Guid iid, out IPropertyStore store);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid, out IShellItemImageFactory item);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")]
+    private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref uint size);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetApplicationUserModelId(IntPtr process, ref uint length, StringBuilder id);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLength(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+}

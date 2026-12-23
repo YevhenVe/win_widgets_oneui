@@ -57,6 +57,15 @@
     "InstallUpdatePrompt": "Install PillsWidgets {0}? The widgets close and start again in a few seconds; settings stay.\n\nWhat's new:\n{1}",
     "UpdateNoticeText": "Install it now? It takes a few seconds; settings stay.",
     "UpdateInstall": "Install",
-    "UpdateLater": "Later"
+    "UpdateLater": "Later",
+    "TaskbarDemo": "Own taskbar (demo)",
+    "TaskbarTurnOff": "Turn off the demo taskbar",
+    "TaskbarStart": "Start",
+    "TaskbarSearch": "Search",
+    "TaskbarTaskView": "Task view",
+    "TaskbarQuickSettings": "Quick settings",
+    "TaskbarNotifications": "Notifications",
+    "TaskbarClose": "Close window",
+    "TaskbarCloseAll": "Close all windows"
   }
 }

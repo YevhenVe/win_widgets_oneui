@@ -114,6 +114,8 @@ public sealed class TrayIcon : IDisposable
         Item(Strings.RefreshBackground, () => Backdrop.Rebuild("tray menu"));
         Item(Strings.WidgetShadow, () => App.Instance.SetWidgetShadow(!settings.WidgetShadow), settings.WidgetShadow);
 
+        Item(Strings.TaskbarDemo, () => App.Instance.SetTaskbarDemo(!settings.TaskbarDemo), settings.TaskbarDemo);
+
         // Language names stay in their own language so they can be found from any one.
         // The folder is read again on every open, so a file dropped in shows up without a restart.
         Strings.Rescan();

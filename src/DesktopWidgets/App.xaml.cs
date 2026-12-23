@@ -27,6 +27,12 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Contains(TaskbarHost.Argument))
+        {
+            StartTaskbar();
+            return;
+        }
+
         _singleInstance = new Mutex(true, "DesktopWidgets.SingleInstance", out var isFirst);
         // Started by an update: the old copy is closing, wait for it.
         if (!isFirst && e.Args.Contains("--updated"))
@@ -65,6 +71,8 @@ public partial class App : Application
         _tray = new TrayIcon();
         Updater.Feed = e.Args.FirstOrDefault(a => a.StartsWith("--update-feed=", StringComparison.Ordinal))?["--update-feed=".Length..];
         Updater.Start();
+        if (SettingsStore.Current.TaskbarDemo)
+            TaskbarHost.Start();
 
         // Win+D raises the desktop, and the widgets with it as it owns them; when another window comes
         // to the front again the desktop drops back, so put the widgets back just above it each time.
@@ -92,6 +100,78 @@ public partial class App : Application
         }
     }
 
+    /// <summary>This process is the demo taskbar: only that window, with the settings the widgets send (see TaskbarHost).</summary>
+    private void StartTaskbar()
+    {
+        DispatcherUnhandledException += (_, args) =>
+        {
+            // A fault closes the demo and nothing else.
+            args.Handled = true;
+            try
+            {
+                System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PillsWidgets-taskbar.log"), $"{DateTime.Now:s} {args.Exception}{Environment.NewLine}");
+            }
+            catch (Exception)
+            {
+                // Only a log.
+            }
+            Shutdown(1);
+        };
+        var input = new System.IO.StreamReader(Console.OpenStandardInput(), System.Text.Encoding.UTF8);
+        if (input.ReadLine() is not { } first)
+        {
+            Shutdown();
+            return;
+        }
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        SettingsStore.LoadLine(first);
+        ApplyMenuTheme();
+        SystemEvents.UserPreferenceChanged += (_, args) =>
+        {
+            if (args.Category == UserPreferenceCategory.General)
+                Dispatcher.InvokeAsync(SyncMenuTheme);
+        };
+        Backdrop.Initialize();
+        var taskbar = new TaskbarWindow();
+        taskbar.Show();
+
+        string? latest = null;
+        new Thread(() =>
+        {
+            while (input.ReadLine() is { } line)
+            {
+                // Only the newest settings count: a slider sends many, and some take a while to apply.
+                if (Interlocked.Exchange(ref latest, line) is null)
+                    Dispatcher.InvokeAsync(() => ApplyTaskbarSettings(taskbar, Interlocked.Exchange(ref latest, null)), System.Windows.Threading.DispatcherPriority.Background);
+            }
+            // The widgets closed, or switched the demo off.
+            Dispatcher.InvokeAsync(() => Shutdown(), System.Windows.Threading.DispatcherPriority.Send);
+        }) { IsBackground = true }.Start();
+    }
+
+    private static void ApplyTaskbarSettings(TaskbarWindow taskbar, string? line)
+    {
+        if (line is null)
+            return;
+        var blur = SettingsStore.Current.BlurAmount;
+        SettingsStore.LoadLine(line);
+        Backdrop.LiquidGlassChanged(); // does nothing unless it was switched
+        if (SettingsStore.Current.BlurAmount != blur)
+            Backdrop.BlurAmountChanged();
+        taskbar.SettingsChanged();
+    }
+
+    /// <summary>Tray menu switch for the demo taskbar.</summary>
+    public void SetTaskbarDemo(bool enabled)
+    {
+        SettingsStore.Current.TaskbarDemo = enabled;
+        SettingsStore.Save();
+        if (enabled)
+            TaskbarHost.Start();
+        else
+            TaskbarHost.Stop();
+    }
+
     private static bool WaitForOldCopy(Mutex mutex)
     {
         try
@@ -106,6 +186,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        TaskbarHost.Stop();
         _tray?.Dispose();
         if (_foregroundHook != IntPtr.Zero)
             Native.UnhookWinEvent(_foregroundHook);

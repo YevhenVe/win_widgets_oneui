@@ -73,6 +73,7 @@ public sealed class AppSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Theme? Theme { get; set; }
     public TextColor TextColor { get; set; } = TextColor.Auto;
+    public bool TaskbarDemo { get; set; } // the demo taskbar (TaskbarWindow.cs), in its own process
     public bool CheckUpdates { get; set; } = true; // look for a newer GitHub release every 12 hours, see Updater.cs
     public string? NotifiedUpdate { get; set; } // the version the notification area already told about
     public string? Language { get; set; } // language file code (en, uk, …); null: follow the Windows display language
@@ -93,6 +94,22 @@ public static class SettingsStore
     };
 
     public static AppSettings Current { get; private set; } = new();
+
+    /// <summary>Raised on every save with the settings as one line of JSON, for the demo taskbar's process.</summary>
+    public static event Action<string>? Saved;
+
+    /// <summary>In the demo taskbar's process: settings come from the widgets and are never written.</summary>
+    public static bool ReadOnly { get; private set; }
+
+    public static string ToLine() => JsonSerializer.Serialize(Current, LineOptions);
+
+    public static void LoadLine(string json)
+    {
+        ReadOnly = true;
+        Current = JsonSerializer.Deserialize<AppSettings>(json, LineOptions) ?? Current;
+    }
+
+    private static readonly JsonSerializerOptions LineOptions = new() { Converters = { new JsonStringEnumConverter() } };
 
     public static void Load()
     {
@@ -117,6 +134,9 @@ public static class SettingsStore
 
     public static void Save()
     {
+        if (ReadOnly)
+            return;
+        Saved?.Invoke(ToLine());
         try
         {
             Directory.CreateDirectory(Dir);

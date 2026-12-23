@@ -57,6 +57,15 @@
     "InstallUpdatePrompt": "Встановити PillsWidgets {0}? Віджети закриються й запустяться знову за кілька секунд, налаштування збережуться.\n\nЩо нового:\n{1}",
     "UpdateNoticeText": "Встановити зараз? Це кілька секунд, налаштування збережуться.",
     "UpdateInstall": "Встановити",
-    "UpdateLater": "Пізніше"
+    "UpdateLater": "Пізніше",
+    "TaskbarDemo": "Власна панель завдань (демо)",
+    "TaskbarTurnOff": "Вимкнути демо-панель",
+    "TaskbarStart": "Пуск",
+    "TaskbarSearch": "Пошук",
+    "TaskbarTaskView": "Подання завдань",
+    "TaskbarQuickSettings": "Швидкі налаштування",
+    "TaskbarNotifications": "Сповіщення",
+    "TaskbarClose": "Закрити вікно",
+    "TaskbarCloseAll": "Закрити всі вікна"
   }
 }

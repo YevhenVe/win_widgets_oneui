@@ -27,7 +27,9 @@ internal sealed class CalendarWindow : Window
     private static double CornerRadius =>
         WidgetWindow.MinCornerRadius + (FullCornerRadius - WidgetWindow.MinCornerRadius) * WidgetWindow.Roundness;
 
-    private readonly WidgetWindow _anchor;
+    private readonly Window _anchor;
+    private readonly Func<Native.RECT?> _anchorRect; // the pill it opens from, in screen pixels
+    private readonly double _anchorScale;
     private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
     private readonly Border _frostLayer = new() { CornerRadius = new System.Windows.CornerRadius(CornerRadius) };
     private readonly Border _card = new()
@@ -96,9 +98,13 @@ internal sealed class CalendarWindow : Window
     private double _dpi = 1;
     private Native.RECT _pillPx;
 
-    public CalendarWindow(WidgetWindow anchor)
+    public CalendarWindow(WidgetWindow anchor) : this(anchor, anchor.PillScreenRect, anchor.Config.Scale)
     {
-        _anchor = anchor;
+    }
+
+    public CalendarWindow(Window anchor, Func<Native.RECT?> anchorRect, double scale)
+    {
+        (_anchor, _anchorRect, _anchorScale) = (anchor, anchorRect, scale);
 
         Title = "Calendar";
         WindowStyle = WindowStyle.None;
@@ -134,7 +140,7 @@ internal sealed class CalendarWindow : Window
         _shape.Children.Add(_cardOutline);
         _card.BorderBrush = Brushes.Transparent; // keeps the layout; the visible line is _cardOutline
         _frostLayer.SizeChanged += (_, _) => ApplyShape();
-        _scaled.LayoutTransform = new ScaleTransform(anchor.Config.Scale, anchor.Config.Scale);
+        _scaled.LayoutTransform = new ScaleTransform(scale, scale);
         _scaled.Children.Add(_shape);
         _anim.Children.Add(_animGlass);
         _anim.Children.Add(_animTint);
@@ -177,7 +183,7 @@ internal sealed class CalendarWindow : Window
     {
         if (_closing || _dismissing)
             return;
-        if (!AnimationsOn || _from.IsEmpty || _anchor.PillScreenRect() is null)
+        if (!AnimationsOn || _from.IsEmpty || _anchorRect() is null)
         {
             Close();
             return;
@@ -377,7 +383,7 @@ internal sealed class CalendarWindow : Window
     }
 
     /// <summary>How far around the card a capture has to reach for its blur and bent edge.</summary>
-    private int CardReach => LiquidGlass.Reach(Math.Max(CornerRadius, MinBand) * _dpi * _anchor.Config.Scale) + 8;
+    private int CardReach => LiquidGlass.Reach(Math.Max(CornerRadius, MinBand) * _dpi * _anchorScale) + 8;
 
     /// <summary>A new capture of what is behind the card, so windows moving behind it show through.</summary>
     private void RefreshBehind()
@@ -398,7 +404,7 @@ internal sealed class CalendarWindow : Window
         base.OnSourceInitialized(e);
         var hwnd = new WindowInteropHelper(this).Handle;
         Native.SetToolWindow(hwnd);
-        if (_anchor.PillScreenRect() is not { } pill)
+        if (_anchorRect() is not { } pill)
         {
             Open(); // shows the card without the animation
             return;
@@ -410,8 +416,8 @@ internal sealed class CalendarWindow : Window
         var size = content.DesiredSize;
         var width = (int)Math.Ceiling(size.Width * dpi);
         var height = (int)Math.Ceiling(size.Height * dpi);
-        var margin = (int)Math.Round(ShadowMargin * _anchor.Config.Scale * dpi);
-        var gap = (int)Math.Round(Gap * _anchor.Config.Scale * dpi);
+        var margin = (int)Math.Round(ShadowMargin * _anchorScale * dpi);
+        var gap = (int)Math.Round(Gap * _anchorScale * dpi);
         var work = Native.WorkAreaOf(new WindowInteropHelper(_anchor).Handle);
 
         var x = Math.Max(work.Left - margin, Math.Min((pill.Left + pill.Right - width) / 2, work.Right + margin - width));
@@ -552,7 +558,7 @@ internal sealed class CalendarWindow : Window
     }
 
     /// <summary>Average relative luminance (0..1) of the capture under the card, for the text colour.</summary>
-    private static double Luminance(LiquidGlass.Source s, Native.RECT card)
+    internal static double Luminance(LiquidGlass.Source s, Native.RECT card)
     {
         double sum = 0;
         var count = 0;
