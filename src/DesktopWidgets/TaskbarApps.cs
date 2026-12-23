@@ -215,31 +215,52 @@ internal static class TaskbarApps
 
     private static ImageSource? ShellIcon(string path)
     {
-        const int size = 64;
         var id = typeof(IShellItemImageFactory).GUID;
         if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out var factory) != 0)
             return null;
         try
         {
-            if (factory.GetImage(new SIZE { cx = size, cy = size }, SIIGBF_ICONONLY, out var bitmap) != 0)
-                return null;
-            try
+            foreach (var size in new[] { 64, 48, 32 })
             {
-                if (Native.BitmapPixels(bitmap, size, size) is not { } pixels)
-                    return null;
-                var image = BitmapSource.Create(size, size, 96, 96, PixelFormats.Pbgra32, null, pixels, size * 4);
-                image.Freeze();
-                return image;
+                if (factory.GetImage(new SIZE { cx = size, cy = size }, SIIGBF_ICONONLY, out var bitmap) != 0)
+                    continue;
+                try
+                {
+                    if (Native.BitmapPixels(bitmap, size, size) is not { } pixels || IsFramed(pixels, size))
+                        continue;
+                    var image = BitmapSource.Create(size, size, 96, 96, PixelFormats.Pbgra32, null, pixels, size * 4);
+                    image.Freeze();
+                    return image;
+                }
+                finally
+                {
+                    Native.DeleteBitmap(bitmap);
+                }
             }
-            finally
-            {
-                Native.DeleteBitmap(bitmap);
-            }
+            return null;
         }
         finally
         {
             Marshal.ReleaseComObject(factory);
         }
+    }
+
+    /// <summary>
+    /// Whether Windows put a smaller icon into a square frame because the app has none of this size: a line along
+    /// the edges, and nothing at all right inside it.
+    /// </summary>
+    private static bool IsFramed(byte[] pixels, int size)
+    {
+        byte Alpha(int x, int y) => pixels[(y * size + x) * 4 + 3];
+        const int inside = 3;
+        for (var i = inside; i < size - inside; i++)
+        {
+            if (Alpha(i, 0) == 0 && Alpha(i, 1) == 0 || Alpha(0, i) == 0 && Alpha(1, i) == 0)
+                return false;
+            if (Alpha(i, inside) != 0 || Alpha(i, size - 1 - inside) != 0 || Alpha(inside, i) != 0 || Alpha(size - 1 - inside, i) != 0)
+                return false;
+        }
+        return true;
     }
 
     // Interop
