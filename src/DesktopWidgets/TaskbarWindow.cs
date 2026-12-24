@@ -655,6 +655,7 @@ internal sealed partial class TaskbarWindow : Window
             (_quickSettings, settings.DockQuickSettings), (_notifications, settings.DockNotifications),
         })
             button.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        _batteryPercent.Visibility = settings.DockBatteryPercent ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowNetwork(DockNetwork.Kind kind)

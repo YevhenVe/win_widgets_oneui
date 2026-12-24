@@ -166,6 +166,8 @@
     "BatteryLeftHours": "Залишилося близько {0} год {1} хв",
     "BatteryLeftMinutes": "Залишилося близько {0} хв",
     "BatterySaver": "Увімкнено заощадження енергії",
-    "BatterySettings": "Параметри живлення"
+    "BatterySettings": "Параметри живлення",
+    "DockBatteryPercent": "Відсоток заряду",
+    "DockBatteryPercentHint": "Поруч зі значком батареї"
   }
 }

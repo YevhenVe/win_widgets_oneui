@@ -100,6 +100,7 @@ public sealed class AppSettings
     public bool DockSound { get; set; } = true;
     public bool DockNetwork { get; set; } = true;
     public bool DockBattery { get; set; } = true; // only with a battery
+    public bool DockBatteryPercent { get; set; } // next to its icon
     public bool DockQuickSettings { get; set; } = true;
     public bool DockNotifications { get; set; } = true;
     public PlateColor PlateColor { get; set; } = PlateColor.White; // the squircle under each dock icon

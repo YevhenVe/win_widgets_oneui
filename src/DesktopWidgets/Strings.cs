@@ -355,6 +355,8 @@ public static class Strings
     public static string SoundSettings => S();
 
     // Battery panel
+    public static string DockBatteryPercent => S();
+    public static string DockBatteryPercentHint => S();
     public static string DockBattery => S();
     public static string DockBatteryHint => S();
     public static string BatteryCharging => S();

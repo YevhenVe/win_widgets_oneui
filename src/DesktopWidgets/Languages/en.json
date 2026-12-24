@@ -166,6 +166,8 @@
     "BatteryLeftHours": "About {0} h {1} min left",
     "BatteryLeftMinutes": "About {0} min left",
     "BatterySaver": "Energy saver is on",
-    "BatterySettings": "Power settings"
+    "BatterySettings": "Power settings",
+    "DockBatteryPercent": "Battery percentage",
+    "DockBatteryPercentHint": "Next to the battery icon"
   }
 }

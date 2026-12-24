@@ -307,6 +307,7 @@ public sealed partial class SettingsWindow
             ButtonRow("\uE767", Strings.DockSound, () => Settings.DockSound, (s, on) => s.DockSound = on),
             ButtonRow("\uE701", Strings.NetworkWiFi, () => Settings.DockNetwork, (s, on) => s.DockNetwork = on),
             SwitchRow("\uE83F", Strings.DockBattery, DesktopWidgets.DockBattery.Read() is null ? Strings.DockBatteryHint : null, () => Settings.DockBattery, on => app.SetTaskbar(s => s.DockBattery = on)),
+            SwitchRow(null, Strings.DockBatteryPercent, Strings.DockBatteryPercentHint, () => Settings.DockBatteryPercent, on => app.SetTaskbar(s => s.DockBatteryPercent = on)),
             ButtonRow("\uE9E9", Strings.TaskbarQuickSettings, () => Settings.DockQuickSettings, (s, on) => s.DockQuickSettings = on),
             ButtonRow("\uEA8F", Strings.TaskbarNotifications, () => Settings.DockNotifications, (s, on) => s.DockNotifications = on)));
         page.Children.Add(Card(SwitchRow("\uE72E", Strings.DockLocked, Strings.DockLockedHint, () => Settings.DockLocked, on => app.SetTaskbar(s => s.DockLocked = on))));
