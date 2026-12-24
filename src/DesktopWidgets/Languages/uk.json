@@ -168,6 +168,23 @@
     "BatterySaver": "Увімкнено заощадження енергії",
     "BatterySettings": "Параметри живлення",
     "DockBatteryPercent": "Відсоток заряду",
-    "DockBatteryPercentHint": "Поруч зі значком батареї"
+    "DockBatteryPercentHint": "Поруч зі значком батареї",
+    "WifiOff": "Wi-Fi вимкнено",
+    "WifiBlocked": "Wi-Fi вимкнено перемикачем або клавішею на цьому ПК",
+    "WifiDenied": "Windows показує мережі поруч лише програмам, яким дозволено знати розташування. Щоб бачити їх тут, увімкніть доступ до розташування для класичних програм.",
+    "WifiAllow": "Відкрити параметри розташування",
+    "WifiWindowsList": "Відкрити список Windows",
+    "WifiSearching": "Пошук мереж…",
+    "WifiSettings": "Параметри Wi-Fi",
+    "WifiPassword": "Пароль",
+    "WifiConnect": "Під'єднати",
+    "WifiDisconnect": "Від'єднати",
+    "WifiConnecting": "Під'єднання…",
+    "WifiConnected": "Під'єднано",
+    "WifiSaved": "Збережено",
+    "WifiOpen": "Відкрита, без пароля",
+    "WifiFailed": "Не вдалося під'єднатися",
+    "WifiFailedPassword": "Не вдалося під'єднатися. Перевірте пароль",
+    "WifiNoAnswer": "Windows довго не відповідає. Спробуйте її власний список"
   }
 }

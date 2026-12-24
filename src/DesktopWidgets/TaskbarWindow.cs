@@ -85,7 +85,7 @@ internal sealed partial class TaskbarWindow : Window
         };
         _sound = SoundButton();
         _battery = BatteryButton();
-        _network = Glyph("\uE701", Strings.NetworkWiFi, OpenNetworks);
+        _network = Glyph("\uE701", Strings.NetworkWiFi, ToggleWifiPanel);
         _quickSettings = Glyph("\uE9E9", Strings.TaskbarQuickSettings, () => Keys(VK_LWIN, 'A'));
         _notifications = Glyph("\uEA8F", Strings.TaskbarNotifications, () => Keys(VK_LWIN, 'N'));
         _right = Row(_arrow, _tray, _sound, _network, _battery, _quickSettings, _notifications, _clock);
@@ -142,6 +142,7 @@ internal sealed partial class TaskbarWindow : Window
             _connection.Dispose();
             StopSound();
             StopBattery();
+            _wifiPanel?.Close();
             _space.Dispose();
             WindowsTaskbar.Restore();
             foreach (var hook in _hooks)

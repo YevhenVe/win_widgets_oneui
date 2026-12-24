@@ -168,6 +168,23 @@
     "BatterySaver": "Energy saver is on",
     "BatterySettings": "Power settings",
     "DockBatteryPercent": "Battery percentage",
-    "DockBatteryPercentHint": "Next to the battery icon"
+    "DockBatteryPercentHint": "Next to the battery icon",
+    "WifiOff": "Wi-Fi is off",
+    "WifiBlocked": "Wi-Fi is turned off by a switch or key on this PC",
+    "WifiDenied": "Windows shows the networks around only to programs that may know your location. To see them here, turn on “Let desktop apps access your location”.",
+    "WifiAllow": "Open the location settings",
+    "WifiWindowsList": "Open the list of Windows",
+    "WifiSearching": "Looking for networks…",
+    "WifiSettings": "Wi-Fi settings",
+    "WifiPassword": "Password",
+    "WifiConnect": "Connect",
+    "WifiDisconnect": "Disconnect",
+    "WifiConnecting": "Connecting…",
+    "WifiConnected": "Connected",
+    "WifiSaved": "Saved",
+    "WifiOpen": "Open, no password",
+    "WifiFailed": "Couldn't connect",
+    "WifiFailedPassword": "Couldn't connect. Check the password",
+    "WifiNoAnswer": "Windows takes its time to answer. Its own list may help"
   }
 }

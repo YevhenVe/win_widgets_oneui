@@ -368,6 +368,25 @@ public static class Strings
     public static string BatterySaver => S();
     public static string BatterySettings => S();
 
+    // Wi-Fi panel
+    public static string WifiNoAnswer => S();
+    public static string WifiOff => S();
+    public static string WifiBlocked => S();
+    public static string WifiDenied => S();
+    public static string WifiAllow => S();
+    public static string WifiWindowsList => S();
+    public static string WifiSearching => S();
+    public static string WifiSettings => S();
+    public static string WifiPassword => S();
+    public static string WifiConnect => S();
+    public static string WifiDisconnect => S();
+    public static string WifiConnecting => S();
+    public static string WifiConnected => S();
+    public static string WifiSaved => S();
+    public static string WifiOpen => S();
+    public static string WifiFailed => S();
+    public static string WifiFailedPassword => S();
+
     // Weather widget
     public static string Loading => S();
     public static string NoData => S();
