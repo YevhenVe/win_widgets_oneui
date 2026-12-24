@@ -11,7 +11,7 @@ Samsung One UI–style clock and weather widgets for the Windows 11 desktop: fro
 - **Frosted glass look**: the wallpaper behind each widget is blurred with adjustable strength (0 turns it off), edges are smooth, multiple monitors and every wallpaper fit mode are supported. New wallpapers are picked up in about a second.
 - **Soft shadow** under the widgets, can be turned off.
 - **Lives on the desktop**: widgets stay below your windows and are hidden from the taskbar and Alt+Tab.
-- **Calendar**: click the clock to open a month view; it grows out of the clock like an iOS app. Arrows or the mouse wheel change the month.
+- **Calendar**: click the clock to open a month view; it grows out of the clock like an iOS app. Arrows or the mouse wheel change the month. It also shows the time, and the time in other cities: the additional clocks of Windows and up to five of your own.
 - **Corners**: a Roundness slider from a full pill down to slightly rounded corners, and an optional squircle (superellipse) shape. The calendar follows both.
 - **Move and scale**: drag to move, <kbd>Ctrl</kbd> + mouse wheel to resize (50–300 %). Positions and sizes are remembered.
 - **Tint**: one slider from black 50 % through fully transparent (default) to white 50 %.
@@ -21,7 +21,7 @@ Samsung One UI–style clock and weather widgets for the Windows 11 desktop: fro
 - **Start with Windows** three ways: a Startup folder shortcut, the registry Run key or Task Scheduler. If one doesn't work on your PC (some antivirus programs block one of them), pick another.
 - **Updates itself**: checks GitHub for a new release every 12 hours, shows a small card when there is one, and installs it in a few seconds with one click (the download is checked against its SHA-256). Can be turned off in the settings under **General**.
 - **Settings window** in the style of Windows 11: click the tray icon.
-- **Own taskbar (beta)**, off by default: a dock with the look of the widgets in place of the Windows taskbar, with your pinned and running apps, notification icons, quick settings and the calendar. See [Own taskbar](#own-taskbar-beta).
+- **Own taskbar (beta)**, off by default: a dock with the look of the widgets in place of the Windows taskbar, with your pinned and running apps, notification icons, sound, Wi-Fi and battery panels, and the calendar. See [Own taskbar](#own-taskbar-beta).
 - **Lightweight**: about 0 % CPU and ~45 MB RAM while idle (the own taskbar, when on, is a second process with memory of its own).
 
 ## Install
@@ -41,7 +41,7 @@ Samsung One UI–style clock and weather widgets for the Windows 11 desktop: fro
 | Click the clock | Open the calendar (arrows or wheel: change month, click the title: back to today, Esc or click elsewhere: close) |
 | Click the weather widget | Open the Windows Weather app (weather.com if it is not installed) |
 | Right-click a widget | Clock: text size, short format. Weather: refresh, set location. All: scale, lock position, remove widget |
-| Click the tray icon | Open the settings: language, start with Windows, updates, widgets, background and shape, weather location, own taskbar |
+| Click the tray icon | Open the settings: language, start with Windows, updates, widgets, cities in the calendar, background and shape, weather location, own taskbar |
 | Right-click the tray icon | Settings, add clock / weather, refresh background, own taskbar on or off, exit |
 
 Settings are stored in `%LOCALAPPDATA%\DesktopWidgets\settings.json`.
@@ -52,7 +52,10 @@ Turn it on in the settings under **Taskbar**. The Windows taskbar is hidden whil
 
 - Drag app icons to reorder them; drag a running app to the left of the line to pin it. Drag notification icons between the dock and the panel above the arrow.
 - Right-click the dock for Task Manager, **Lock icons** and the settings; right-click an app to pin or unpin it or close its windows.
+- Click the sound icon for the volume of everything and of each program and to choose the output, the Wi-Fi icon to switch it and pick a network, the battery icon for the charge.
+- Windows lists the Wi-Fi networks only for programs that may know your location: turn on **Let desktop apps access your location** in its privacy settings if the list is empty. That setting is for all desktop apps.
 - Size, bottom margin, which buttons are shown, the background of the icons and the animation are in the settings. A higher frame rate looks smoother and costs more CPU.
+- The glass follows what moves behind it at the rate set under **Appearance**. Meanwhile the dock may be missing from a screenshot or flicker in a screen recording.
 - Good to know: it is on the main monitor only, there are no window thumbnails or badges yet, and a few programs don't send their notification icon again until they restart. Right-click the arrow to open the hidden icons of Windows itself.
 
 If something goes wrong, exit the app from the tray menu or start it again: both bring the Windows taskbar back.
@@ -108,8 +111,9 @@ Don't add `EnableCompressionInSingleFile`: the compressed assemblies get unpacke
 
 - **C# / .NET 10 / WPF**, no third-party packages; Win32 and shell APIs are called via P/Invoke.
 - **Blur**: Windows 11's own backdrops don't work here (acrylic turns opaque on inactive windows, the legacy accent blur renders black). Since widgets sit directly on the desktop, the app instead reads every monitor's wallpaper through `IDesktopWallpaper`, composes and blurs it once, and paints the matching slice behind each widget (`Backdrop.cs`). A `FileSystemWatcher` on Windows' transcoded wallpaper copy detects wallpaper changes.
+- **Live glass**: the own taskbar and the open panels show what is behind them. The screen is captured and compared on another thread (`LiveBackdrop.cs`), and Direct3D 11 compute shaders blur and bend it (`GpuGlass.cs`), with the processor as a fallback. The device is let go after half a minute without use.
 - **Desktop layer**: `WM_WINDOWPOSCHANGING` is intercepted to keep the windows just above `Progman` (`WidgetWindow.cs`).
-- **Small footprint**: software rendering (no Direct3D device), conservative GC, and the working set is trimmed after bursts of work (`MemoryTrim.cs`). The tray icon uses `Shell_NotifyIcon` directly instead of WinForms.
+- **Small footprint**: software rendering, conservative GC, and the working set is trimmed after bursts of work (`MemoryTrim.cs`). The tray icon uses `Shell_NotifyIcon` directly instead of WinForms.
 
 | File | Purpose |
 |---|---|
@@ -121,6 +125,9 @@ Don't add `EnableCompressionInSingleFile`: the compressed assemblies get unpacke
 | `SettingsWindow.cs`, `SettingsPages.cs`, `SettingsControls.xaml` | Settings window |
 | `CardWindow.cs`, `CalendarWindow.cs` | Card that grows out of what was clicked; the calendar |
 | `TaskbarHost.cs`, `TaskbarWindow.cs`, `TaskbarTray.cs`, `TaskbarApps.cs` | Own taskbar: its process, the dock, notification icons, apps |
+| `TaskbarSound.cs`, `TaskbarWifi.cs`, `TaskbarBattery.cs` with `DockSound.cs`, `DockWifi.cs`, `DockBattery.cs` | Its sound, Wi-Fi and battery panels, and what they read from Windows |
+| `LiquidGlass.cs`, `GpuGlass.cs`, `LiveBackdrop.cs` | The glass, the same on the graphics card, and following what is behind it |
+| `WorldClock.cs` | Time in other cities |
 | `TrayArea.cs`, `DockSpace.cs`, `WindowsTaskbar.cs` | Receiving notification icons, room for maximized windows, hiding the Windows taskbar |
 | `Settings.cs` | JSON settings |
 

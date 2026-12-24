@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.0 — 2026-12-24
+
+### New
+- Calendar: the time and date on top, and the time in up to five other cities below. The additional clocks set in Windows show up by themselves. New Calendar page in the settings.
+- Own taskbar: panels in the style of the calendar instead of those of Windows:
+  - Sound: the volume, each program on its own, mute, and which speakers or headphones play.
+  - Wi-Fi: on and off, the networks around, connecting with a password.
+  - Battery (on laptops): the charge and the time left. The percentage next to the icon can be turned on in the settings.
+- The glass of the own taskbar and of the open panels follows what moves behind it up to 60 times a second instead of 3–4. The rate is in the settings under Appearance (20 by default); when nothing moves, nothing is drawn.
+- That glass is drawn on the graphics card, which takes most of the load off the processor. Can be turned off; without a suitable card the processor does it, as before.
+
+### Fixed
+- Own taskbar: it stayed over full-screen video when the browser had been maximized before.
+
+### Good to know
+- Windows shows the Wi-Fi networks around only to programs that may know your location. If the list stays empty, turn on **Let desktop apps access your location** in the Windows privacy settings, or open Windows' own list from the panel. That setting is for all desktop apps.
+- While something moves behind the taskbar or a panel, it may be missing from a screenshot or flicker in a screen recording: it hides from capture for the moments it takes its own picture of what is behind it.
+
 ## 1.3.1 — 2026-12-23
 
 ### Fixed
