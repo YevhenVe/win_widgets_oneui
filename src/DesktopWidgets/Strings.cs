@@ -387,6 +387,12 @@ public static class Strings
     public static string WifiFailed => S();
     public static string WifiFailedPassword => S();
 
+    // Live glass
+    public static string GlassFps(int value) => F("GlassFps", value);
+    public static string GlassFpsHint => S();
+    public static string GlassOnGpu => S();
+    public static string GlassOnGpuHint => S();
+
     // Weather widget
     public static string Loading => S();
     public static string NoData => S();

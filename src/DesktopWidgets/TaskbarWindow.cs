@@ -50,7 +50,7 @@ internal sealed partial class TaskbarWindow : Window
     private readonly DockNetwork _connection;
     private readonly DockSpace _space;
     private bool _shown = true, _live;
-    private int _captureTicks, _captureVersion;
+    private readonly LiveBackdrop _backdrop;
     private LiquidGlass.Source? _behind; // the last capture, for the glass over a window
     private CalendarWindow? _calendar;
     private string _signature = "";
@@ -119,6 +119,11 @@ internal sealed partial class TaskbarWindow : Window
         _space = new DockSpace(SpaceTop);
         Place();
 
+        _backdrop = new LiveBackdrop(() => ScreenRect(_dock) is { } r ? (CaptureArea(r), _hwnd) : null, behind =>
+        {
+            (_live, _behind) = (true, behind);
+            UpdateLook();
+        });
         UpdateClock();
         _tick.Tick += (_, _) => Tick();
         _refresh.Tick += (_, _) =>
@@ -137,6 +142,7 @@ internal sealed partial class TaskbarWindow : Window
         {
             _tick.Stop();
             _refresh.Stop();
+            _backdrop.Stop();
             _panel?.Close();
             _area.Dispose();
             _connection.Dispose();
@@ -276,18 +282,24 @@ internal sealed partial class TaskbarWindow : Window
 
     private LiquidGlass.Source? Capture(Native.RECT r, IntPtr without)
     {
+        var area = CaptureArea(r);
+        return Native.CaptureScreenWithout(without, area) is { } pixels
+            ? new LiquidGlass.Source(pixels, area)
+            : null;
+    }
+
+    /// <summary>The part of the screen the glass at <paramref name="r"/> shows, with room for the blur and the bent edge.</summary>
+    private static Native.RECT CaptureArea(Native.RECT r)
+    {
         var screen = Native.VirtualScreen();
         var margin = LiquidGlass.Reach((r.Bottom - r.Top) / 2.0) + 8;
-        var area = new Native.RECT
+        return new Native.RECT
         {
             Left = Math.Max(screen.Left, r.Left - margin),
             Top = Math.Max(screen.Top, r.Top - margin),
             Right = Math.Min(screen.Right, r.Right + margin),
             Bottom = Math.Min(screen.Bottom, r.Bottom + margin),
         };
-        return Native.CaptureScreenWithout(without, area) is { } pixels
-            ? new LiquidGlass.Source(pixels, area.Right - area.Left, area.Bottom - area.Top, area.Left, area.Top, ++_captureVersion)
-            : null;
     }
 
     // Showing and hiding
@@ -301,18 +313,11 @@ internal sealed partial class TaskbarWindow : Window
 
         var show = !Native.IsFullScreenOver(Native.GetForegroundWindow(), dock);
         var live = show && Native.AnyAppWindowOver(new List<Native.RECT> { dock });
-        if (live && (!_live || ++_captureTicks % 2 == 0)) // about 3 times a second while over a window
+        if (live)
+            _backdrop.Start();
+        else if (_backdrop.Running)
         {
-            // Drawing the glass costs far more than capturing, so only when something behind it changed.
-            var behind = Capture();
-            if (!_live || behind is null || _behind is null || !behind.Pixels.AsSpan().SequenceEqual(_behind.Pixels) || behind.OriginX != _behind.OriginX)
-            {
-                (_live, _behind) = (true, behind);
-                UpdateLook();
-            }
-        }
-        else if (!live && _live)
-        {
+            _backdrop.Stop();
             (_live, _behind) = (false, null);
             UpdateLook();
         }
@@ -805,10 +810,11 @@ internal sealed partial class TaskbarWindow : Window
     {
         public const double SidePadding = 9;
 
-        private readonly Border _frostLayer = new(), _tint = new(), _outline = new() { IsHitTestVisible = false };
-        private readonly Border _hit = new() { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) }; // takes the mouse where the glass is clear
+        private readonly ShapeLayer _frostLayer = new(), _tint = new(), _outline = new(line: 1) { IsHitTestVisible = false };
+        private readonly ShapeLayer _hit = new() { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) }; // takes the mouse where the glass is clear
         private readonly Border _content = new() { Padding = new Thickness(SidePadding, 0, SidePadding, 0) }; // not cut to the shape: icons rise out of it
         private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
+        private readonly GlassShadow _shadow = new(14, 3);
         private readonly LiquidGlass _liquid = new();
         private WriteableBitmap? _glass;
         private ImageBrush? _glassBrush;
@@ -816,7 +822,7 @@ internal sealed partial class TaskbarWindow : Window
         public GlassPill(HorizontalAlignment side)
         {
             HorizontalAlignment = side;
-            foreach (var layer in new[] { _frostLayer, _tint, _outline, _hit, _content })
+            foreach (var layer in new FrameworkElement[] { _shadow, _frostLayer, _tint, _outline, _hit, _content })
                 Children.Add(layer);
         }
 
@@ -840,12 +846,11 @@ internal sealed partial class TaskbarWindow : Window
             var radius = WidgetWindow.PillRadius * share;
             var pixels = (r.Bottom - r.Top) / h;
 
-            Corners.Shape(_frostLayer, radius, w, h);
-            Corners.Shape(_tint, radius, w, h);
-            Corners.Outline(_outline, radius, w, h, 1, WidgetWindow.TintBorder());
+            foreach (var layer in new[] { _frostLayer, _tint, _outline, _hit })
+                layer.Shape(radius, w, h);
+            _outline.Background = WidgetWindow.TintBorder();
             _tint.Background = WidgetWindow.TintBrush();
-            if (settings.WidgetShadow != _frostLayer.Effect is not null)
-                _frostLayer.Effect = settings.WidgetShadow ? new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Opacity = 0.28, Direction = 270 } : null;
+            _shadow.Shape(radius, w, h);
 
             var luminance = 0.25;
             Brush background = Brushes.Transparent;
@@ -868,7 +873,7 @@ internal sealed partial class TaskbarWindow : Window
                 background = _frost;
             }
             _frostLayer.Background = background;
-            Corners.Shape(_hit, radius, w, h);
+            _shadow.Visibility = settings.WidgetShadow && background != Brushes.Transparent ? Visibility.Visible : Visibility.Hidden; // under clear glass it would show
             TextElement.SetForeground(this, WidgetWindow.UsesDarkText(luminance) ? WidgetWindow.DarkText : WidgetWindow.LightText);
         }
     }

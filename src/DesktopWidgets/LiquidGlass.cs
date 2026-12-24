@@ -10,8 +10,8 @@ namespace DesktopWidgets;
 /// For every pixel the distance to the pill's edge (a rounded-rectangle SDF) and the direction to it are
 /// worked out; inside a band along the edge the wallpaper is sampled further out, more so towards the
 /// rim (the pow(t, 2.2) falloff), and not at all in the middle. Red, green and blue are bent by slightly
-/// different amounts for a hint of colour fringing. No lighting is added. Works from the full-resolution wallpaper on the CPU, so it needs neither a screen capture
-/// nor a GPU. One instance per widget: it keeps a blurred crop around the widget and reuses it while the
+/// different amounts for a hint of colour fringing. No lighting is added. Over the wallpaper it works from the full-resolution picture on the processor, so it needs
+/// neither a screen capture nor a graphics card; over a live picture <see cref="GpuGlass"/> does the same sums if it can. One instance per widget: it keeps a blurred crop around the widget and reuses it while the
 /// widget moves within it.
 /// </summary>
 internal sealed class LiquidGlass
@@ -25,9 +25,21 @@ internal sealed class LiquidGlass
     private int _cropVersion = -1;
     private int _cropBlur = -1;
     private WriteableBitmap? _bitmap;
+    private byte[] _pixels = Array.Empty<byte>();
+    private Source? _gpuSource;
+    private Int32Rect _gpuCrop; // the part of it the graphics card blurs
 
     /// <summary>What the glass shows: BGRA pixels whose top left is at (OriginX, OriginY) on screen. A new Version drops the cached blur.</summary>
-    public sealed record Source(byte[] Pixels, int Width, int Height, int OriginX, int OriginY, int Version);
+    public sealed record Source(byte[] Pixels, int Width, int Height, int OriginX, int OriginY, int Version)
+    {
+        private static int _captures;
+
+        /// <summary>A picture of the screen, with a version no other has.</summary>
+        public Source(byte[] pixels, Native.RECT area)
+            : this(pixels, area.Right - area.Left, area.Bottom - area.Top, area.Left, area.Top, System.Threading.Interlocked.Increment(ref _captures))
+        {
+        }
+    }
 
     /// <summary>How far outside the shape the bent and blurred samples reach, for a bending band in pixels.</summary>
     public static int Reach(double band) => (int)Math.Ceiling(band * MaxBend * (1 + Fringe)) + (int)Math.Round(Backdrop.FullBlurRadius) + 2;
@@ -40,9 +52,11 @@ internal sealed class LiquidGlass
     {
         var reach = Reach(maxBand);
         var blur = (int)Math.Round(Backdrop.FullBlurRadius);
-        Crop(source.Pixels, source.Width, source.Height,
-            new Int32Rect(area.Left - source.OriginX - reach, area.Top - source.OriginY - reach,
-                area.Right - area.Left + reach * 2, area.Bottom - area.Top + reach * 2), blur, source.Version);
+        var rect = new Int32Rect(area.Left - source.OriginX - reach, area.Top - source.OriginY - reach,
+            area.Right - area.Left + reach * 2, area.Bottom - area.Top + reach * 2);
+        (_gpuSource, _gpuCrop) = (source, rect);
+        if (!GpuGlass.Blur(source, rect, blur))
+            Crop(source.Pixels, source.Width, source.Height, rect, blur, source.Version);
     }
 
     /// <summary>
@@ -59,6 +73,7 @@ internal sealed class LiquidGlass
         step = Math.Max(1, step);
         // Slack only pays off for the wallpaper, which stays the same while the widget moves.
         var slack = source is null ? Slack : 0;
+        var live = source;
         if (source is null && Backdrop.TryGetFullPixels(out var wall, out var wallW, out var wallH, out var wallX, out var wallY))
             source = new Source(wall, wallW, wallH, wallX, wallY, Backdrop.FullVersion);
         if (width < 2 || height < 2 || source is null)
@@ -75,8 +90,6 @@ internal sealed class LiquidGlass
         // The pill in wallpaper pixels, and how far outside it the bent and blurred samples can reach.
         var reach = (int)Math.Ceiling(bend * (1 + Fringe)) + blur + 2;
         var need = new Int32Rect(rect.Left - originX - reach, rect.Top - originY - reach, width + reach * 2, height + reach * 2);
-        if (_cropVersion != source.Version || _cropBlur != blur || !Contains(_cropRect, need))
-            Crop(full, fullW, fullH, Inflate(need, slack), blur, source.Version);
 
         // Output size: every step-th screen pixel.
         int outW = (width + step - 1) / step, outH = (height + step - 1) / step;
@@ -84,10 +97,9 @@ internal sealed class LiquidGlass
             _bitmap = new WriteableBitmap(outW, outH, 96, 96, PixelFormats.Pbgra32, null);
 
         var stride = outW * 4;
-        var dst = new byte[stride * outH];
-        // Shape pixel (x, y) is crop pixel (x + dx, y + dy).
-        double dx = rect.Left - originX - _cropRect.X, dy = rect.Top - originY - _cropRect.Y;
-        int cw = _cropRect.Width, ch = _cropRect.Height, cs = cw * 4;
+        if (_pixels.Length != stride * outH)
+            _pixels = new byte[stride * outH];
+        var dst = _pixels;
         var edge = 0.5 * step; // anti-aliasing width in screen pixels
 
         // Squircle corners: the same superellipse as Corners.Squircle. The exact edge comes from the shape's mask,
@@ -100,6 +112,31 @@ internal sealed class LiquidGlass
             (corner, exponent) = Corners.Superellipse(radius, hw * 2, hh * 2);
             grow = 1;
         }
+
+        if (live is not null)
+        {
+            if (_gpuSource != live || !Contains(_gpuCrop, need))
+                (_gpuSource, _gpuCrop) = (live, need);
+            var shape = new GpuGlass.Shape
+            {
+                Width = outW, Height = outH, Step = step, HalfWidth = (float)hw, HalfHeight = (float)hh,
+                OffsetX = rect.Left - originX - _gpuCrop.X, OffsetY = rect.Top - originY - _gpuCrop.Y,
+                Corner = (float)corner, Exponent = (float)exponent, Grow = (float)grow, Band = (float)band, Bend = (float)bend, Fringe = (float)Fringe, Edge = (float)edge,
+            };
+            if (GpuGlass.Render(live, _gpuCrop, blur, shape, dst))
+            {
+                _bitmap.WritePixels(new Int32Rect(0, 0, outW, outH), dst, stride, 0);
+                return _bitmap;
+            }
+        }
+
+        if (_cropVersion != source.Version || _cropBlur != blur || !Contains(_cropRect, need))
+            Crop(full, fullW, fullH, Inflate(need, slack), blur, source.Version);
+
+        Array.Clear(dst);
+        // Shape pixel (x, y) is crop pixel (x + dx, y + dy).
+        double dx = rect.Left - originX - _cropRect.X, dy = rect.Top - originY - _cropRect.Y;
+        int cw = _cropRect.Width, ch = _cropRect.Height, cs = cw * 4;
 
         for (var outY = 0; outY < outH; outY++)
         for (var outX = 0; outX < outW; outX++)

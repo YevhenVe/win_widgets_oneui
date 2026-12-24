@@ -29,7 +29,7 @@ internal abstract class CardWindow : Window
     private readonly Func<Native.RECT?> _anchorRect; // the pill it opens from, in screen pixels
     private double _anchorScale;
     private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
-    private readonly Border _frostLayer = new() { CornerRadius = new System.Windows.CornerRadius(CornerRadius) };
+    private readonly ShapeLayer _frostLayer = new(), _tint = new();
     private readonly Border _card = new()
     {
         CornerRadius = new System.Windows.CornerRadius(CornerRadius),
@@ -43,9 +43,9 @@ internal abstract class CardWindow : Window
     // while it is open so moving windows show through. The card is left out of each capture only for the
     // moment it takes, so it still shows in screenshots.
     private readonly LiquidGlass _liquid = new();
-    private readonly DispatcherTimer _captureTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly LiveBackdrop _backdrop;
+    private readonly GlassShadow _shadow = new(20, 4);
     private LiquidGlass.Source? _behind;
-    private int _captureVersion;
     private WriteableBitmap? _glass;
     private ImageBrush? _glassBrush;
     private bool _rendered;
@@ -68,7 +68,7 @@ internal abstract class CardWindow : Window
     private double _animOutlineThickness = 1;
     private Brush _animOutlineBrush = Brushes.Transparent;
     // The card's thin border as its own layer: a smooth-corner mask would cut the card's own border at the corners.
-    private readonly Border _cardOutline = new() { IsHitTestVisible = false };
+    private readonly ShapeLayer _cardOutline = new(line: 1) { IsHitTestVisible = false };
     private Rect _from, _to;                   // the pill and the card, in window units
     private double _fromRadius, _toRadius;
     private double _fromBand, _toBand;          // liquid glass band widths, in window units
@@ -99,11 +99,11 @@ internal abstract class CardWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI");
 
-        if (SettingsStore.Current.WidgetShadow)
-            _frostLayer.Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 4, Opacity = 0.28, Direction = 270 };
-
         _shape.Margin = new Thickness(ShadowMargin);
+        if (SettingsStore.Current.WidgetShadow)
+            _shape.Children.Add(_shadow);
         _shape.Children.Add(_frostLayer);
+        _shape.Children.Add(_tint);
         _shape.Children.Add(_card);
         _shape.Children.Add(_cardOutline);
         _card.BorderBrush = Brushes.Transparent; // keeps the layout; the visible line is _cardOutline
@@ -134,12 +134,19 @@ internal abstract class CardWindow : Window
         Closing += (_, _) => _closing = true;
         SizeChanged += (_, _) => Reposition();
 
-        _captureTimer.Tick += (_, _) => RefreshBehind();
+        GpuGlass.Warm();
+        _backdrop = new LiveBackdrop(
+            () => _animating || !_placed || _frostLayer.ActualHeight <= 0 ? null : (CaptureArea(CardOnScreen(), CardReach), new WindowInteropHelper(this).Handle),
+            behind =>
+            {
+                _behind = behind;
+                UpdateLook();
+            });
         Backdrop.Changed += UpdateLook;
         Closed += (_, _) =>
         {
             CompositionTarget.Rendering -= OnFrame;
-            _captureTimer.Stop();
+            _backdrop.Stop();
             Backdrop.Changed -= UpdateLook;
         };
     }
@@ -176,7 +183,7 @@ internal abstract class CardWindow : Window
             return;
         }
         _dismissing = true;
-        _captureTimer.Stop();
+        _backdrop.Stop();
         if (!_animating)
             SetShapes();
         // A fresh capture of the whole area: the live ones only cover the card.
@@ -208,7 +215,7 @@ internal abstract class CardWindow : Window
         {
             _behind = CaptureBehind(card, CardReach);
             UpdateLook();
-            _captureTimer.Start();
+            _backdrop.Start();
             return;
         }
 
@@ -281,8 +288,8 @@ internal abstract class CardWindow : Window
         _animating = true;
         _animFrom = from;
         _animStartTicks = 0; // the clock starts at the first frame on screen, so the start isn't skipped
-        _frostLayer.Visibility = Visibility.Hidden;
-        _card.Background = Brushes.Transparent;
+        _frostLayer.Visibility = _shadow.Visibility = Visibility.Hidden;
+        _tint.Background = Brushes.Transparent;
         _cardOutline.Visibility = Visibility.Hidden;
         _animTint.Background = WidgetWindow.TintBrush();
         _animOutlineBrush = WidgetWindow.TintBorder();
@@ -377,11 +384,11 @@ internal abstract class CardWindow : Window
         _shape.Clip = null;
         if (_card.Child is UIElement month)
             month.Opacity = 1;
-        _frostLayer.Visibility = Visibility.Visible;
+        _frostLayer.Visibility = _shadow.Visibility = Visibility.Visible;
         _cardOutline.Visibility = Visibility.Visible;
         Reposition(); // the content may have changed meanwhile
         UpdateLook();
-        _captureTimer.Start();
+        _backdrop.Start();
     }
 
     /// <summary>How far around the card a capture has to reach for its blur and bent edge.</summary>
@@ -502,7 +509,7 @@ internal abstract class CardWindow : Window
                 if (_glass != glass)
                     (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });
                 _frostLayer.Background = _glassBrush;
-                _card.Background = WidgetWindow.TintBrush();
+                _tint.Background = WidgetWindow.TintBrush();
                 var text = WidgetWindow.UsesDarkText(Luminance(behind, glassRect)) ? WidgetWindow.DarkText : WidgetWindow.LightText;
                 // The month only needs drawing again when the text colour changes (the capture refreshes often).
                 if (!_rendered || !ReferenceEquals(Foreground, text))
@@ -521,14 +528,14 @@ internal abstract class CardWindow : Window
             _frost.ImageSource = image;
             _frost.Viewbox = area;
             _frostLayer.Background = _frost;
-            _card.Background = WidgetWindow.TintBrush();
+            _tint.Background = WidgetWindow.TintBrush();
             Foreground = WidgetWindow.UsesDarkText(Backdrop.Luminance(area)) ? WidgetWindow.DarkText : WidgetWindow.LightText;
         }
         else
         {
             // The card can cover other windows, so without the frost it needs a solid background.
             _frostLayer.Background = (Brush)FindResource("Menu.Background");
-            _card.Background = Brushes.Transparent;
+            _tint.Background = Brushes.Transparent;
             Foreground = (Brush)FindResource("Menu.Text");
         }
         Render();
@@ -539,25 +546,32 @@ internal abstract class CardWindow : Window
     private void ApplyShape()
     {
         double w = _frostLayer.ActualWidth, h = _frostLayer.ActualHeight;
-        Corners.Shape(_frostLayer, CornerRadius, w, h);
-        Corners.Shape(_card, CornerRadius, w, h);
-        Corners.Outline(_cardOutline, CornerRadius, w, h, 1, WidgetWindow.TintBorder());
+        _frostLayer.Shape(CornerRadius, w, h);
+        _shadow.Shape(CornerRadius, w, h);
+        _tint.Shape(CornerRadius, w, h);
+        _cardOutline.Shape(CornerRadius, w, h);
+        _cardOutline.Background = WidgetWindow.TintBorder();
     }
 
     /// <summary>The screen around the card, without the card itself.</summary>
     private LiquidGlass.Source? CaptureBehind(Native.RECT card, int margin)
     {
+        var area = CaptureArea(card, margin);
+        return Native.CaptureScreenWithout(new WindowInteropHelper(this).Handle, area) is { } pixels
+            ? new LiquidGlass.Source(pixels, area)
+            : null;
+    }
+
+    private static Native.RECT CaptureArea(Native.RECT card, int margin)
+    {
         var screen = Native.VirtualScreen();
-        var area = new Native.RECT
+        return new Native.RECT
         {
             Left = Math.Max(screen.Left, card.Left - margin),
             Top = Math.Max(screen.Top, card.Top - margin),
             Right = Math.Min(screen.Right, card.Right + margin),
             Bottom = Math.Min(screen.Bottom, card.Bottom + margin),
         };
-        return Native.CaptureScreenWithout(new WindowInteropHelper(this).Handle, area) is { } pixels
-            ? new LiquidGlass.Source(pixels, area.Right - area.Left, area.Bottom - area.Top, area.Left, area.Top, ++_captureVersion)
-            : null;
     }
 
     /// <summary>Average relative luminance (0..1) of the capture under the card, for the text colour.</summary>

@@ -242,6 +242,9 @@ public sealed partial class SettingsWindow
         page.Children.Add(Card(
             SwitchRow("\uEB42", Strings.LiquidGlass, Strings.LiquidGlassHint, () => Settings.LiquidGlass, app.SetLiquidGlass),
             SliderRow(null, Strings.Refraction, null, 0, 100, () => Settings.Refraction, app.SetRefraction, enabled: () => Settings.LiquidGlass)));
+        page.Children.Add(Card(
+            SliderRow("\uE916", Strings.GlassFps, Strings.GlassFpsHint, LiveBackdrop.MinFps, LiveBackdrop.MaxFps, () => Settings.GlassFps, v => app.SetTaskbar(s => s.GlassFps = v)),
+            SwitchRow(null, Strings.GlassOnGpu, Strings.GlassOnGpuHint, () => Settings.GlassOnGpu, on => app.SetTaskbar(s => s.GlassOnGpu = on))));
         page.Children.Add(Card(Row("\uE72C", Strings.RefreshBackground, Strings.RefreshBackgroundHint,
             Button(Strings.RefreshButton, () => Backdrop.Rebuild("settings")))));
 

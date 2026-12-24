@@ -338,20 +338,24 @@ internal static class Native
     /// Captures the screen with <paramref name="hidden"/> left out. The window is excluded from capture only for
     /// these few milliseconds, so screenshots and recordings still show it the rest of the time.
     /// </summary>
-    public static byte[]? CaptureScreenWithout(IntPtr hidden, RECT r)
+    public static byte[]? CaptureScreenWithout(IntPtr hidden, RECT r, byte[]? into = null)
     {
-        var excluded = hidden != IntPtr.Zero && SetWindowDisplayAffinity(hidden, 0x11); // WDA_EXCLUDEFROMCAPTURE
-        try
+        lock (CaptureGate) // or one capture would show the window again in the middle of another
         {
-            return CaptureScreen(r);
-        }
-        finally
-        {
-            if (excluded)
-                SetWindowDisplayAffinity(hidden, 0); // WDA_NONE
+            var excluded = hidden != IntPtr.Zero && SetWindowDisplayAffinity(hidden, 0x11); // WDA_EXCLUDEFROMCAPTURE
+            try
+            {
+                return CaptureScreen(r, into);
+            }
+            finally
+            {
+                if (excluded)
+                    SetWindowDisplayAffinity(hidden, 0); // WDA_NONE
+            }
         }
     }
 
+    private static readonly object CaptureGate = new();
     private const int SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
 
 
@@ -402,7 +406,7 @@ internal static class Native
 
 
     /// <summary>What is on screen inside the rectangle (physical pixels), as top-down BGRA; null if it failed.</summary>
-    public static byte[]? CaptureScreen(RECT r)
+    public static byte[]? CaptureScreen(RECT r, byte[]? into = null)
     {
         int w = r.Right - r.Left, h = r.Bottom - r.Top;
         if (w <= 0 || h <= 0)
@@ -416,7 +420,7 @@ internal static class Native
             if (!BitBlt(memory, 0, 0, w, h, screen, r.Left, r.Top, SRCCOPY | CAPTUREBLT))
                 return null;
             var info = new BITMAPINFOHEADER { biSize = Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
-            var pixels = new byte[w * h * 4];
+            var pixels = into?.Length == w * h * 4 ? into : new byte[w * h * 4];
             SelectObject(memory, old);
             return GetDIBits(memory, bitmap, 0, (uint)h, pixels, ref info, 0) == h ? pixels : null;
         }

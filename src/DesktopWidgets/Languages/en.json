@@ -185,6 +185,10 @@
     "WifiOpen": "Open, no password",
     "WifiFailed": "Couldn't connect",
     "WifiFailedPassword": "Couldn't connect. Check the password",
-    "WifiNoAnswer": "Windows takes its time to answer. Its own list may help"
+    "WifiNoAnswer": "Windows takes its time to answer. Its own list may help",
+    "GlassFps": "Glass refresh rate: {0} FPS",
+    "GlassFpsHint": "For the taskbar and the open panels when something moves behind them. The higher, the smoother and the more load",
+    "GlassOnGpu": "Draw the glass on the graphics card",
+    "GlassOnGpuHint": "Takes the load off the processor. Without a suitable card the processor does it"
   }
 }
