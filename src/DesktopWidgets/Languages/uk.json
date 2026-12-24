@@ -147,6 +147,10 @@
     "SameTime": "Той самий час",
     "HoursApart": "{0} год",
     "Tomorrow": "завтра",
-    "Yesterday": "вчора"
+    "Yesterday": "вчора",
+    "WindowsClocks": "Показувати додаткові годинники Windows",
+    "WindowsClocksSet": "Годинники, задані у Windows",
+    "WindowsClocksNone": "Жодного не задано",
+    "ChangeButton": "Змінити…"
   }
 }

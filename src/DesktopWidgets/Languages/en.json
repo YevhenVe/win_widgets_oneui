@@ -147,6 +147,10 @@
     "SameTime": "Same time",
     "HoursApart": "{0} h",
     "Tomorrow": "tomorrow",
-    "Yesterday": "yesterday"
+    "Yesterday": "yesterday",
+    "WindowsClocks": "Show the additional clocks of Windows",
+    "WindowsClocksSet": "Clocks set in Windows",
+    "WindowsClocksNone": "None are set",
+    "ChangeButton": "Change…"
   }
 }

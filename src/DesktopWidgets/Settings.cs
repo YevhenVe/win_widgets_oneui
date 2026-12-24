@@ -70,6 +70,7 @@ public sealed class AppSettings
     public CityPlace? CityPlace { get; set; }
     public bool Fahrenheit { get; set; }
     public List<WorldCity> WorldCities { get; set; } = new(); // their time is under the calendar, see WorldClock.cs
+    public bool WindowsClocks { get; set; } = true; // the additional clocks set in Windows too
     public int BlurAmount { get; set; } = 35; // 0 (off, the wallpaper shows as is) .. 100
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

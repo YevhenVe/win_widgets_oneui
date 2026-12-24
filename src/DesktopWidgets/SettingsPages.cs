@@ -162,6 +162,15 @@ public sealed partial class SettingsWindow
         };
 
         page.Children.Add(Header(Strings.WorldClockHeader));
+        var windows = SwitchRow("\uE823", Strings.WindowsClocks, null, () => Settings.WindowsClocks, on =>
+        {
+            Settings.WindowsClocks = on;
+            SettingsStore.Save();
+        });
+        var change = Row(null, Strings.WindowsClocksSet, null, Button(Strings.ChangeButton, OpenWindowsClocks), out var names);
+        void ShowNames() => SetHint(names, WorldClock.FromWindows() is { Count: > 0 } set ? string.Join(", ", set.Select(c => c.Name)) : Strings.WindowsClocksNone);
+        _sync.Add(ShowNames); // also when the window is active again, after the Windows dialog
+        page.Children.Add(Card(windows, change));
         page.Children.Add(Card(find));
         page.Children.Add(results);
         if (shown.Count > 0)
@@ -176,6 +185,19 @@ public sealed partial class SettingsWindow
             rebuilding = true;
             Dispatcher.InvokeAsync(() => ShowPage(top: false));
         });
+    }
+
+    /// <summary>The Additional clocks tab of Windows' own Date and time window.</summary>
+    private static void OpenWindowsClocks()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("control.exe", "timedate.cpl,,1") { UseShellExecute = true });
+        }
+        catch (Exception)
+        {
+            // Nothing to open.
+        }
     }
 
     private UIElement CityRow(WorldCity city, int index)

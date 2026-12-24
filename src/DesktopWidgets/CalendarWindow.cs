@@ -69,7 +69,7 @@ internal sealed class CalendarWindow : CardWindow
 
     private void AddCities(StackPanel body)
     {
-        foreach (var city in SettingsStore.Current.WorldCities)
+        foreach (var city in WorldClock.Shown())
         {
             if (WorldClock.TimeIn(city, DateTimeOffset.Now) is null)
                 continue;

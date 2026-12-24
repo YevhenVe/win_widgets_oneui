@@ -342,6 +342,11 @@ public static class Strings
     public static string Tomorrow => S();
     public static string Yesterday => S();
 
+    public static string WindowsClocks => S();
+    public static string WindowsClocksSet => S();
+    public static string WindowsClocksNone => S();
+    public static string ChangeButton => S();
+
     // Weather widget
     public static string Loading => S();
     public static string NoData => S();
