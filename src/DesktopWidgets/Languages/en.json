@@ -151,6 +151,11 @@
     "WindowsClocks": "Show the additional clocks of Windows",
     "WindowsClocksSet": "Clocks set in Windows",
     "WindowsClocksNone": "None are set",
-    "ChangeButton": "Change…"
+    "ChangeButton": "Change…",
+    "SoundMuted": "muted",
+    "SoundMute": "Mute",
+    "SoundNone": "No sound device",
+    "SoundSystem": "System sounds",
+    "SoundSettings": "Sound settings"
   }
 }

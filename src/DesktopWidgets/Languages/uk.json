@@ -151,6 +151,11 @@
     "WindowsClocks": "Показувати додаткові годинники Windows",
     "WindowsClocksSet": "Годинники, задані у Windows",
     "WindowsClocksNone": "Жодного не задано",
-    "ChangeButton": "Змінити…"
+    "ChangeButton": "Змінити…",
+    "SoundMuted": "вимкнено",
+    "SoundMute": "Вимкнути звук",
+    "SoundNone": "Немає звукового пристрою",
+    "SoundSystem": "Системні звуки",
+    "SoundSettings": "Параметри звуку"
   }
 }

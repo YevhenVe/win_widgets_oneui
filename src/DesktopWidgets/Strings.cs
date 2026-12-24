@@ -347,6 +347,13 @@ public static class Strings
     public static string WindowsClocksNone => S();
     public static string ChangeButton => S();
 
+    // Sound panel
+    public static string SoundMuted => S();
+    public static string SoundMute => S();
+    public static string SoundNone => S();
+    public static string SoundSystem => S();
+    public static string SoundSettings => S();
+
     // Weather widget
     public static string Loading => S();
     public static string NoData => S();

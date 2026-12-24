@@ -243,6 +243,27 @@ internal static class TaskbarApps
         return Icons[app.Key] = icon;
     }
 
+    /// <summary>The name and icon of a running program, for the sound panel. Kept, as reading them takes a while.</summary>
+    public static (string Name, ImageSource? Icon) Look(string exe, uint pid)
+    {
+        if (Looks.TryGetValue(exe, out var look))
+            return look;
+        string? appId = null; // a Store app has its icon there rather than in the exe
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process != IntPtr.Zero)
+        {
+            var buffer = new StringBuilder(256);
+            var size = 256u;
+            if (GetApplicationUserModelId(process, ref size, buffer) == 0)
+                appId = buffer.ToString();
+            CloseHandle(process);
+        }
+        var icon = (appId is null ? null : ShellIcon("shell:AppsFolder\\" + appId)) ?? ShellIcon(exe);
+        return Looks[exe] = (ExeName(exe) ?? exe, icon);
+    }
+
+    private static readonly Dictionary<string, (string Name, ImageSource? Icon)> Looks = new(StringComparer.OrdinalIgnoreCase);
+
     private static ImageSource? ShellIcon(string path)
     {
         var id = typeof(IShellItemImageFactory).GUID;

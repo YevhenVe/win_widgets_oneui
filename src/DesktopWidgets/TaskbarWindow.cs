@@ -46,7 +46,7 @@ internal sealed partial class TaskbarWindow : Window
     private IntPtr _hwnd;
     private readonly ScaleTransform _size = new(1, 1), _fit = new(1, 1);
     private readonly Dictionary<string, AppButton> _buttons = new();
-    private readonly Border _arrow, _search, _taskView, _network, _quickSettings, _notifications;
+    private readonly Border _arrow, _search, _taskView, _sound, _network, _quickSettings, _notifications;
     private readonly DockNetwork _connection;
     private readonly DockSpace _space;
     private bool _shown = true, _live;
@@ -83,11 +83,13 @@ internal sealed partial class TaskbarWindow : Window
             e.Handled = true;
             ShowMenu(menu => Item(menu, Strings.TrayWindows, OpenWindowsIcons));
         };
+        _sound = SoundButton();
         _network = Glyph("\uE701", Strings.NetworkWiFi, OpenNetworks);
         _quickSettings = Glyph("\uE9E9", Strings.TaskbarQuickSettings, () => Keys(VK_LWIN, 'A'));
         _notifications = Glyph("\uEA8F", Strings.TaskbarNotifications, () => Keys(VK_LWIN, 'N'));
-        _right = Row(_arrow, _tray, _network, _quickSettings, _notifications, _clock);
+        _right = Row(_arrow, _tray, _sound, _network, _quickSettings, _notifications, _clock);
         ShowButtons();
+        StartSound();
         _connection = new DockNetwork(kind => Dispatcher.InvokeAsync(() => ShowNetwork(kind)));
         _apps.LayoutTransform = _fit;
         var row = Row(_left, Divider(), _apps, Divider(), _right);
@@ -136,6 +138,7 @@ internal sealed partial class TaskbarWindow : Window
             _panel?.Close();
             _area.Dispose();
             _connection.Dispose();
+            StopSound();
             _space.Dispose();
             WindowsTaskbar.Restore();
             foreach (var hook in _hooks)
@@ -639,13 +642,13 @@ internal sealed partial class TaskbarWindow : Window
         return row;
     }
 
-    /// <summary>Which of the fixed buttons are on in the settings. The sound icon is one of the notification icons, see UpdateTray.</summary>
+    /// <summary>Which of the fixed buttons are on in the settings.</summary>
     private void ShowButtons()
     {
         var settings = SettingsStore.Current;
         foreach (var (button, on) in new[]
         {
-            (_search, settings.DockSearch), (_taskView, settings.DockTaskView), (_network, settings.DockNetwork),
+            (_search, settings.DockSearch), (_taskView, settings.DockTaskView), (_sound, settings.DockSound), (_network, settings.DockNetwork),
             (_quickSettings, settings.DockQuickSettings), (_notifications, settings.DockNotifications),
         })
             button.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
