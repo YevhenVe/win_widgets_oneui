@@ -46,7 +46,7 @@ internal sealed partial class TaskbarWindow : Window
     private IntPtr _hwnd;
     private readonly ScaleTransform _size = new(1, 1), _fit = new(1, 1);
     private readonly Dictionary<string, AppButton> _buttons = new();
-    private readonly Border _arrow, _search, _taskView, _sound, _network, _quickSettings, _notifications;
+    private readonly Border _arrow, _search, _taskView, _sound, _battery, _network, _quickSettings, _notifications;
     private readonly DockNetwork _connection;
     private readonly DockSpace _space;
     private bool _shown = true, _live;
@@ -84,12 +84,14 @@ internal sealed partial class TaskbarWindow : Window
             ShowMenu(menu => Item(menu, Strings.TrayWindows, OpenWindowsIcons));
         };
         _sound = SoundButton();
+        _battery = BatteryButton();
         _network = Glyph("\uE701", Strings.NetworkWiFi, OpenNetworks);
         _quickSettings = Glyph("\uE9E9", Strings.TaskbarQuickSettings, () => Keys(VK_LWIN, 'A'));
         _notifications = Glyph("\uEA8F", Strings.TaskbarNotifications, () => Keys(VK_LWIN, 'N'));
-        _right = Row(_arrow, _tray, _sound, _network, _quickSettings, _notifications, _clock);
+        _right = Row(_arrow, _tray, _sound, _network, _battery, _quickSettings, _notifications, _clock);
         ShowButtons();
         StartSound();
+        StartBattery();
         _connection = new DockNetwork(kind => Dispatcher.InvokeAsync(() => ShowNetwork(kind)));
         _apps.LayoutTransform = _fit;
         var row = Row(_left, Divider(), _apps, Divider(), _right);
@@ -139,6 +141,7 @@ internal sealed partial class TaskbarWindow : Window
             _area.Dispose();
             _connection.Dispose();
             StopSound();
+            StopBattery();
             _space.Dispose();
             WindowsTaskbar.Restore();
             foreach (var hook in _hooks)
@@ -648,7 +651,7 @@ internal sealed partial class TaskbarWindow : Window
         var settings = SettingsStore.Current;
         foreach (var (button, on) in new[]
         {
-            (_search, settings.DockSearch), (_taskView, settings.DockTaskView), (_sound, settings.DockSound), (_network, settings.DockNetwork),
+            (_search, settings.DockSearch), (_taskView, settings.DockTaskView), (_sound, settings.DockSound), (_battery, settings.DockBattery && _charge is not null), (_network, settings.DockNetwork),
             (_quickSettings, settings.DockQuickSettings), (_notifications, settings.DockNotifications),
         })
             button.Visibility = on ? Visibility.Visible : Visibility.Collapsed;

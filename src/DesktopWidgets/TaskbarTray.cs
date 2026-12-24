@@ -47,9 +47,9 @@ internal sealed partial class TaskbarWindow
         return items.Where(i => _promoted[i.Key]).Select(i => i.Key).Distinct().ToList();
     }
 
-    /// <summary>The icons to show. Sound and network have buttons of their own, so Windows' icons for them would be second ones.</summary>
+    /// <summary>The icons to show. Sound, network and battery have buttons of their own, so Windows' icons for them would be second ones.</summary>
     private List<TrayItem> TrayItems() =>
-        _area.Items().Where(i => !i.IsNetwork && !i.IsSound).ToList();
+        _area.Items().Where(i => !i.IsNetwork && !i.IsSound && !i.IsBattery).ToList();
 
     private void UpdateTray()
     {

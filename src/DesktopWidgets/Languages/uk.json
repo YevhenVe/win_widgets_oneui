@@ -156,6 +156,16 @@
     "SoundMute": "Вимкнути звук",
     "SoundNone": "Немає звукового пристрою",
     "SoundSystem": "Системні звуки",
-    "SoundSettings": "Параметри звуку"
+    "SoundSettings": "Параметри звуку",
+    "DockBattery": "Батарея",
+    "DockBatteryHint": "На цьому ПК немає батареї, тому не показується",
+    "BatteryCharging": "Заряджається",
+    "BatteryFull": "Повністю заряджено",
+    "BatteryPluggedIn": "Під'єднано, не заряджається",
+    "BatteryOn": "Від батареї",
+    "BatteryLeftHours": "Залишилося близько {0} год {1} хв",
+    "BatteryLeftMinutes": "Залишилося близько {0} хв",
+    "BatterySaver": "Увімкнено заощадження енергії",
+    "BatterySettings": "Параметри живлення"
   }
 }

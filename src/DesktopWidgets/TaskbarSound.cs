@@ -131,16 +131,16 @@ internal sealed partial class TaskbarWindow
             BodyPadding = new Thickness(14, 14, 14, 12);
             AutomationProperties.SetName(_slider, Strings.DockSound);
             _slider.Changed += v => owner.ChangeVolume(v, owner._audio?.Read()?.Muted == true);
-            var mute = Hover(_glyph, ToggleMute);
+            var mute = CardButton(_glyph, ToggleMute);
             mute.ToolTip = Strings.SoundMute;
             _master = Line(mute, _slider, _percent, 44);
-            var settings = Hover(new TextBlock { Text = Strings.SoundSettings, FontSize = 13, Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center }, () =>
+            var settings = CardButton(new TextBlock { Text = Strings.SoundSettings, FontSize = 13, Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center }, () =>
             {
                 OpenUri("ms-settings:sound");
                 Dismiss();
             });
             settings.Height = 34;
-            Body = new StackPanel { Width = PanelWidth, Children = { _device, _master, _programs, _outputs, Separator(), settings } };
+            Body = new StackPanel { Width = PanelWidth, Children = { _device, _master, _programs, _outputs, CardLine(), settings } };
 
             KeyDown += (_, e) =>
             {
@@ -191,7 +191,7 @@ internal sealed partial class TaskbarWindow
                 _rows = programs.Select(p => _rows.Find(r => r.Program.Key == p.Key) ?? new ProgramRow(p)).ToList();
                 _programs.Children.Clear();
                 if (_rows.Count > 0)
-                    _programs.Children.Add(Separator());
+                    _programs.Children.Add(CardLine());
                 _rows.ForEach(r => _programs.Children.Add(r));
             }
             foreach (var (row, program) in _rows.Zip(programs))
@@ -204,7 +204,7 @@ internal sealed partial class TaskbarWindow
             _outputs.Children.Clear();
             if (outputs.Count < 2)
                 return; // nothing to choose
-            _outputs.Children.Add(Separator());
+            _outputs.Children.Add(CardLine());
             foreach (var output in outputs)
                 _outputs.Children.Add(OutputRow(output));
         }
@@ -214,7 +214,7 @@ internal sealed partial class TaskbarWindow
             var check = new TextBlock { Text = output.Current ? "\uE73E" : "", FontFamily = Glyphs, FontSize = 13, Width = 28, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             var name = new TextBlock { Text = output.Name, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontWeight = output.Current ? FontWeights.SemiBold : FontWeights.Normal };
             DockPanel.SetDock(check, Dock.Left);
-            var row = Hover(new DockPanel { Children = { check, name }, Margin = new Thickness(4, 0, 8, 0) }, () =>
+            var row = CardButton(new DockPanel { Children = { check, name }, Margin = new Thickness(4, 0, 8, 0) }, () =>
             {
                 // Windows tells when it has switched, which redraws the list. Should this way stop working, its own page still does.
                 if (!output.Current && !DockSound.Use(output))
@@ -242,20 +242,6 @@ internal sealed partial class TaskbarWindow
             return line;
         }
 
-        private static Rectangle Separator()
-        {
-            var line = new Rectangle { Height = 1, Opacity = 0.18, Margin = new Thickness(4, 7, 4, 7) };
-            line.SetBinding(Shape.FillProperty, ForegroundOf(line));
-            return line;
-        }
-
-        private static Border Hover(UIElement content, Action click)
-        {
-            var button = Button(content, null, click);
-            button.MinHeight = 0;
-            return button;
-        }
-
         private sealed class ProgramRow : StackPanel
         {
             public DockSound.Program Program { get; private set; }
@@ -271,7 +257,7 @@ internal sealed partial class TaskbarWindow
                     ? new TextBlock { Text = program.Key.Length == 0 ? "\uE770" : "\uE8D6", FontFamily = Glyphs, FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
                     : new Image { Source = image, Width = 22, Height = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 RenderOptions.SetBitmapScalingMode(_icon, BitmapScalingMode.HighQuality);
-                var mute = Hover(_icon, () => Change(Program.Volume, !Program.Muted));
+                var mute = CardButton(_icon, () => Change(Program.Volume, !Program.Muted));
                 mute.ToolTip = Strings.SoundMute;
                 AutomationProperties.SetName(Slider, name);
                 Slider.Changed += v => Change(v, Program.Muted && v <= 0);
@@ -298,6 +284,22 @@ internal sealed partial class TaskbarWindow
                 Slider.Show(program.Volume, program.Muted);
             }
         }
+    }
+
+    // For the panels
+
+    private static Rectangle CardLine()
+    {
+        var line = new Rectangle { Height = 1, Opacity = 0.18, Margin = new Thickness(4, 7, 4, 7) };
+        line.SetBinding(Shape.FillProperty, ForegroundOf(line));
+        return line;
+    }
+
+    private static Border CardButton(UIElement content, Action click)
+    {
+        var button = Button(content, null, click);
+        button.MinHeight = 0;
+        return button;
     }
 
     private static System.Windows.Data.Binding ForegroundOf(DependencyObject element) => new()

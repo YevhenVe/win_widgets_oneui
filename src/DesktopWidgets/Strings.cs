@@ -354,6 +354,18 @@ public static class Strings
     public static string SoundSystem => S();
     public static string SoundSettings => S();
 
+    // Battery panel
+    public static string DockBattery => S();
+    public static string DockBatteryHint => S();
+    public static string BatteryCharging => S();
+    public static string BatteryFull => S();
+    public static string BatteryPluggedIn => S();
+    public static string BatteryOn => S();
+    public static string BatteryLeftHours(int hours, int minutes) => F("BatteryLeftHours", hours, minutes);
+    public static string BatteryLeftMinutes(int minutes) => F("BatteryLeftMinutes", minutes);
+    public static string BatterySaver => S();
+    public static string BatterySettings => S();
+
     // Weather widget
     public static string Loading => S();
     public static string NoData => S();

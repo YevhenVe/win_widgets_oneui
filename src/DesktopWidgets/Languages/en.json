@@ -156,6 +156,16 @@
     "SoundMute": "Mute",
     "SoundNone": "No sound device",
     "SoundSystem": "System sounds",
-    "SoundSettings": "Sound settings"
+    "SoundSettings": "Sound settings",
+    "DockBattery": "Battery",
+    "DockBatteryHint": "This PC has no battery, so it is not shown",
+    "BatteryCharging": "Charging",
+    "BatteryFull": "Fully charged",
+    "BatteryPluggedIn": "Plugged in, not charging",
+    "BatteryOn": "On battery",
+    "BatteryLeftHours": "About {0} h {1} min left",
+    "BatteryLeftMinutes": "About {0} min left",
+    "BatterySaver": "Energy saver is on",
+    "BatterySettings": "Power settings"
   }
 }
