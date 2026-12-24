@@ -27,7 +27,7 @@ internal abstract class CardWindow : Window
 
     private readonly Window _anchor;
     private readonly Func<Native.RECT?> _anchorRect; // the pill it opens from, in screen pixels
-    private readonly double _anchorScale;
+    private double _anchorScale;
     private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
     private readonly Border _frostLayer = new() { CornerRadius = new System.Windows.CornerRadius(CornerRadius) };
     private readonly Border _card = new()
@@ -399,13 +399,14 @@ internal abstract class CardWindow : Window
         }
     }
 
-    /// <summary>Opens centred below the clock, or above it when there is no room, inside the monitor's work area.</summary>
+    /// <summary>Opens centred below the clock, above or beside it when there is no room, inside the monitor's work area.</summary>
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         var hwnd = new WindowInteropHelper(this).Handle;
         Native.SetToolWindow(hwnd);
         ((UIElement)Content).Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        FitScreen();
         Place();
         Open(); // without a place to grow from, it shows the card without the animation
     }
@@ -424,6 +425,19 @@ internal abstract class CardWindow : Window
     private Native.RECT CardOnScreen() =>
         ToScreen(_frostLayer.TransformToAncestor(_root).TransformBounds(new Rect(0, 0, _frostLayer.ActualWidth, _frostLayer.ActualHeight)));
 
+    /// <summary>Makes a card taller than the screen smaller: many cities next to a clock scaled up, or a low screen.</summary>
+    private void FitScreen()
+    {
+        var work = Native.WorkAreaOf(new WindowInteropHelper(_anchor).Handle);
+        var room = (work.Bottom - work.Top) / VisualTreeHelper.GetDpi(_anchor).DpiScaleX;
+        var height = _scaled.DesiredSize.Height - ShadowMargin * 2 * _anchorScale; // the shadow may hang over the edge
+        if (height <= room || room <= 0)
+            return;
+        _anchorScale *= room / height;
+        _scaled.LayoutTransform = new ScaleTransform(_anchorScale, _anchorScale);
+        ((UIElement)Content).Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+    }
+
     private void Place()
     {
         if (_anchorRect() is not { } pill)
@@ -441,7 +455,16 @@ internal abstract class CardWindow : Window
         var y = pill.Bottom + gap - margin;
         if (y + height - margin > work.Bottom)
             y = pill.Top - gap + margin - height;
-        y = Math.Max(work.Top - margin, y);
+        if (y < work.Top - margin)
+        {
+            // Too tall for either: beside the clock where that is possible, rather than over it.
+            y = Math.Max(work.Top - margin, Math.Min((pill.Top + pill.Bottom - height) / 2, work.Bottom + margin - height));
+            int right = pill.Right + gap - margin, left = pill.Left - gap + margin - width;
+            if (right + width - margin <= work.Right)
+                x = right;
+            else if (left + margin >= work.Left)
+                x = left;
+        }
 
         // The window also covers the clock, so the opening can start from it; that part stays transparent,
         // and clicks go through it to the clock.

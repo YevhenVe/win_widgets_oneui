@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -125,6 +126,8 @@ public static class WeatherService
         return 6371 * 2 * Math.Asin(Math.Sqrt(a));
     }
 
+    private static List<string> SearchLanguages() => new[] { Strings.Code, "en" }.Concat(Strings.Available.Select(l => l.Code)).Distinct().ToList();
+
     /// <summary>
     /// The geocoder only matches names in the requested language (and English), so "Харків" is not found in
     /// Russian and "Харьков" in Ukrainian finds another town. Tries the UI language, English and every installed
@@ -133,15 +136,8 @@ public static class WeatherService
     private static async Task<CityPlace> FindPlaceAsync(string city)
     {
         var query = city.Trim();
-        var languages = new List<string> { Strings.Code, "en" };
-        foreach (var lang in Strings.Available)
-        {
-            if (!languages.Contains(lang.Code))
-                languages.Add(lang.Code);
-        }
-
         CityPlace? first = null;
-        foreach (var lang in languages)
+        foreach (var lang in SearchLanguages())
         {
             var url = $"https://geocoding-api.open-meteo.com/v1/search?name={Uri.EscapeDataString(query)}&count=1&language={lang}";
             using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
@@ -156,8 +152,39 @@ public static class WeatherService
         return first ?? throw new InvalidOperationException(Strings.CityNotFound(city));
     }
 
+    /// <summary>Cities of that name with their time zones, best known first. Languages as in <see cref="FindPlaceAsync"/>.</summary>
+    public static async Task<List<FoundCity>> FindCitiesAsync(string text)
+    {
+        var query = text.Trim();
+        var first = new List<FoundCity>();
+        foreach (var lang in SearchLanguages())
+        {
+            var url = $"https://geocoding-api.open-meteo.com/v1/search?name={Uri.EscapeDataString(query)}&count=5&language={lang}";
+            using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
+            if (!doc.RootElement.TryGetProperty("results", out var results))
+                continue;
+            var found = new List<FoundCity>();
+            var exact = false;
+            foreach (var r in results.EnumerateArray())
+            {
+                string Text(string name) => r.TryGetProperty(name, out var value) ? value.GetString() ?? "" : "";
+                var (name, zone) = (Text("name"), Text("timezone"));
+                if (name.Length == 0 || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _))
+                    continue;
+                exact |= string.Equals(name, query, StringComparison.CurrentCultureIgnoreCase);
+                var region = string.Join(", ", new[] { Text("admin1"), Text("country") }.Where(s => s.Length > 0 && s != name));
+                found.Add(new FoundCity(new WorldCity(r.GetProperty("id").GetInt32(), name, zone), region));
+            }
+            if (exact)
+                return found;
+            if (first.Count == 0)
+                first = found;
+        }
+        return first;
+    }
+
     /// <summary>The place's name in the UI language, or null to show the city as typed.</summary>
-    private static async Task<string?> PlaceNameAsync(int id)
+    public static async Task<string?> PlaceNameAsync(int id)
     {
         var key = $"{Strings.Code}|#{id}";
         if (LocalizedNames.TryGetValue(key, out var cached))

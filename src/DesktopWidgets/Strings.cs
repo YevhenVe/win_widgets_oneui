@@ -326,6 +326,22 @@ public static class Strings
     public static string CityPrompt => S();
     public static string AutoIp => S();
 
+    // Calendar and its cities
+    public static string PageCalendar => S();
+    public static string WorldClockHeader => S();
+    public static string AddCity => S();
+    public static string AddCityHint => S();
+    public static string CitiesFull(int most) => F("CitiesFull", most);
+    public static string SearchButton => S();
+    public static string AddButton => S();
+    public static string MoveUp => S();
+    public static string MoveDown => S();
+    public static string CitySearchError(string error) => F("CitySearchError", error);
+    public static string SameTime => S();
+    public static string HoursApart(string hours) => F("HoursApart", hours);
+    public static string Tomorrow => S();
+    public static string Yesterday => S();
+
     // Weather widget
     public static string Loading => S();
     public static string NoData => S();

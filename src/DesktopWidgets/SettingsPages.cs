@@ -13,6 +13,7 @@ public sealed partial class SettingsWindow
     {
         yield return ("\uE713", Strings.PageGeneral, null, GeneralPage);
         yield return ("\uE71D", Strings.PageWidgets, null, WidgetsPage);
+        yield return ("\uE787", Strings.PageCalendar, null, CalendarPage);
         yield return ("\uE790", Strings.PageAppearance, null, AppearancePage);
         yield return ("\uE706", Strings.PageWeather, null, WeatherPage);
         yield return ("\uE90E", Strings.PageTaskbar, "BETA", TaskbarPage);
@@ -109,6 +110,104 @@ public sealed partial class SettingsWindow
             rebuilding = true;
             Dispatcher.InvokeAsync(() => ShowPage(top: false));
         });
+    }
+
+    private void CalendarPage(StackPanel page)
+    {
+        var shown = Settings.WorldCities.ToList();
+        var full = shown.Count >= WorldClock.MaxCities;
+        var query = new TextBox { Width = 200, IsEnabled = !full };
+        System.Windows.Automation.AutomationProperties.SetName(query, Strings.AddCity);
+        var results = new StackPanel();
+        var search = Button(Strings.SearchButton, () => { }, accent: true);
+        search.IsEnabled = !full;
+        var find = Row("\uE774", Strings.AddCity, full ? Strings.CitiesFull(WorldClock.MaxCities) : Strings.AddCityHint, Side(query, search), out var hint);
+
+        async void Search()
+        {
+            var text = query.Text.Trim();
+            if (text.Length == 0 || !search.IsEnabled)
+                return;
+            search.IsEnabled = false;
+            results.Children.Clear();
+            SetHint(hint, Strings.Loading);
+            try
+            {
+                var found = await WeatherService.FindCitiesAsync(text);
+                SetHint(hint, found.Count == 0 ? Strings.CityNotFound(text) : Strings.AddCityHint);
+                if (found.Count > 0)
+                    results.Children.Add(Card(found.Select(Found).ToArray()));
+            }
+            catch (Exception e)
+            {
+                SetHint(hint, Strings.CitySearchError(e.Message));
+            }
+            search.IsEnabled = true;
+        }
+
+        UIElement Found(FoundCity found)
+        {
+            var now = DateTimeOffset.Now;
+            var time = WorldClock.TimeIn(found.City, now) is { } there ? there.ToString("t", Strings.Culture) : "";
+            var add = Button(Strings.AddButton, () => App.Instance.AddWorldCity(found.City));
+            add.IsEnabled = shown.All(c => c.Id != found.City.Id);
+            return Row(null, found.City.Name, found.Region.Length == 0 ? time : $"{found.Region} · {time}", add);
+        }
+
+        search.Click += (_, _) => Search();
+        query.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+                Search();
+        };
+
+        page.Children.Add(Header(Strings.WorldClockHeader));
+        page.Children.Add(Card(find));
+        page.Children.Add(results);
+        if (shown.Count > 0)
+            page.Children.Add(Card(shown.Select(CityRow).ToArray()));
+
+        // A city added, moved or renamed here or by a language switch.
+        var rebuilding = false;
+        _sync.Add(() =>
+        {
+            if (rebuilding || Settings.WorldCities.SequenceEqual(shown))
+                return;
+            rebuilding = true;
+            Dispatcher.InvokeAsync(() => ShowPage(top: false));
+        });
+    }
+
+    private UIElement CityRow(WorldCity city, int index)
+    {
+        void Change(Action<List<WorldCity>, int> change)
+        {
+            var cities = Settings.WorldCities;
+            var i = cities.FindIndex(c => c.Id == city.Id);
+            if (i < 0)
+                return;
+            change(cities, i);
+            SettingsStore.Save();
+        }
+        void Move(int by) => Change((cities, i) =>
+        {
+            if (i + by < 0 || i + by >= cities.Count)
+                return;
+            (cities[i], cities[i + by]) = (cities[i + by], cities[i]);
+        });
+        Button Arrow(string glyph, string name, int by, bool enabled)
+        {
+            var button = Button(name, () => Move(by));
+            button.Content = Glyph(glyph, 12, default);
+            button.ToolTip = name;
+            button.IsEnabled = enabled;
+            return button;
+        }
+        var now = DateTimeOffset.Now;
+        return Row(null, city.Name, WorldClock.TimeIn(city, now) is { } there ? WorldClock.Difference(there, now) : city.TimeZone, Side(
+            Arrow("\uE70E", Strings.MoveUp, -1, index > 0),
+            Arrow("\uE70D", Strings.MoveDown, 1, index < Settings.WorldCities.Count - 1),
+            Button(Strings.RemoveButton, () => Change((cities, i) => cities.RemoveAt(i)))));
     }
 
     private void AppearancePage(StackPanel page)

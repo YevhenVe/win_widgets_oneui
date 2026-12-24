@@ -322,6 +322,37 @@ public partial class App : Application
         }
         // City names come from the geocoder in the UI language, so fetch them again.
         RefreshWeather();
+        _ = NameCitiesAsync();
+    }
+
+    /// <summary>Adds a city to the calendar; false when it is there already or the list is full.</summary>
+    public bool AddWorldCity(WorldCity city)
+    {
+        var cities = SettingsStore.Current.WorldCities;
+        if (cities.Count >= WorldClock.MaxCities || cities.Exists(c => c.Id == city.Id))
+            return false;
+        cities.Add(city);
+        SettingsStore.Save();
+        _ = NameCitiesAsync(); // it may have been found under its name in another language
+        return true;
+    }
+
+    /// <summary>Puts the cities' names into the UI language; without the network they stay as they are.</summary>
+    private static async System.Threading.Tasks.Task NameCitiesAsync()
+    {
+        var changed = false;
+        foreach (var city in SettingsStore.Current.WorldCities.ToArray())
+        {
+            var name = await WeatherService.PlaceNameAsync(city.Id);
+            var cities = SettingsStore.Current.WorldCities;
+            var i = cities.FindIndex(c => c.Id == city.Id); // moved or removed meanwhile
+            if (name is null || i < 0 || cities[i].Name == name)
+                continue;
+            cities[i] = cities[i] with { Name = name };
+            changed = true;
+        }
+        if (changed)
+            SettingsStore.Save();
     }
 
     /// <summary>Menu colours (Menus.xaml) follow the Windows app mode: dark #2A2A2A or Windows 11 light.</summary>

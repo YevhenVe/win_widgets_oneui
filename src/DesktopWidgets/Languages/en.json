@@ -133,6 +133,20 @@
     "TaskManager": "Task Manager",
     "DockLocked": "Lock icons",
     "DockLockedHint": "Icons can't be dragged by accident",
-    "TrayHintLocked": "Icons are locked. To move them, right-click the dock"
+    "TrayHintLocked": "Icons are locked. To move them, right-click the dock",
+    "PageCalendar": "Calendar",
+    "WorldClockHeader": "Time in other cities",
+    "AddCity": "Add a city",
+    "AddCityHint": "Shown under the calendar",
+    "CitiesFull": "Up to {0} cities. Remove one to add another",
+    "SearchButton": "Search",
+    "AddButton": "Add",
+    "MoveUp": "Move up",
+    "MoveDown": "Move down",
+    "CitySearchError": "Couldn't search: {0}",
+    "SameTime": "Same time",
+    "HoursApart": "{0} h",
+    "Tomorrow": "tomorrow",
+    "Yesterday": "yesterday"
   }
 }
