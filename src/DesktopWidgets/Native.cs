@@ -231,6 +231,9 @@ internal static class Native
     [DllImport("user32.dll")]
     private static extern bool IsZoomed(IntPtr hWnd);
 
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetStyle(IntPtr hWnd, int index);
+
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
@@ -255,7 +258,10 @@ internal static class Native
     /// </summary>
     public static bool IsFullScreenOver(IntPtr hwnd, RECT area)
     {
-        if (hwnd == IntPtr.Zero || IsZoomed(hwnd) || !GetWindowRect(hwnd, out var w))
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var w))
+            return false;
+        // A browser that was maximized stays so in full screen, but drops its title bar and frame.
+        if (IsZoomed(hwnd) && (GetStyle(hwnd, -16) & 0x00C40000) != 0) // GWL_STYLE: WS_CAPTION, WS_THICKFRAME
             return false;
         if (ClassName(hwnd) is "Progman" or "WorkerW" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow" or "Shell_TrayWnd" || IsShell(hwnd))
             return false;
