@@ -47,6 +47,25 @@ internal static class WindowsTaskbar
         ShowWindowAsync(tray, 8); // SW_SHOWNA
     }
 
+    private const string Band = "TaskbandHWND"; // Explorer's own name for it
+
+    /// <summary>
+    /// Gives the dock's stand-in the mark by which Windows finds the list of windows on the taskbar. Windows looks for
+    /// it on the first Shell_TrayWnd; without it ITaskbarList fails with E_NOTIMPL in every program: no progress or
+    /// badges on icons, and WinUI programs that keep a window off the taskbar (AppWindow.IsShownInSwitchers) crash.
+    /// </summary>
+    public static void MarkBand(IntPtr standIn)
+    {
+        var tray = Tray;
+        var band = tray == IntPtr.Zero ? IntPtr.Zero : GetProp(tray, Band); // another one after a restart of Explorer
+        if (GetProp(standIn, Band) == band)
+            return;
+        if (band == IntPtr.Zero)
+            RemoveProp(standIn, Band);
+        else
+            SetProp(standIn, Band, band);
+    }
+
     /// <summary>Its height when it lies along the bottom of the main monitor, shown or not; else null.</summary>
     public static double? Height()
     {

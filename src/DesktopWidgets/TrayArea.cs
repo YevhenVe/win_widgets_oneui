@@ -89,6 +89,7 @@ internal sealed class TrayArea : IDisposable
         if (_window == IntPtr.Zero)
             return;
         ChangeWindowMessageFilterEx(_window, WM_COPYDATA, 1, IntPtr.Zero);
+        WindowsTaskbar.MarkBand(_window);
         KeepFirst();
         SetTimer(_window, new IntPtr(1), 250, IntPtr.Zero);
         // Programs add their icons again on this message, as after a restart of Explorer.
@@ -106,6 +107,7 @@ internal sealed class TrayArea : IDisposable
             case WM_COPYDATA:
                 return CopyData(wParam, lParam);
             case WM_TIMER:
+                WindowsTaskbar.MarkBand(hwnd);
                 KeepFirst();
                 if (++_ticks % 8 == 0)
                     RemoveDead();
@@ -146,10 +148,9 @@ internal sealed class TrayArea : IDisposable
             {
                 // SHAppBarMessage: shell32 sends it to the first Shell_TrayWnd, which is this stand-in.
                 // Calls that answer through shared memory (ABM_GETTASKBARPOS, ABM_QUERYPOS, ABM_SETPOS)
-                // carry a block allocated for this process, so forwarding as-is leaves Explorer unable
-                // to read or write it and the caller gets E_NOTIMPL. Muse 7.19 crashed on exactly that
-                // while creating its floating window. Proxy it with a block allocated for Explorer,
-                // the same way DockSpace.Position sends the dock's own calls.
+                // carry a block allocated for this process. Explorer can't follow it when the call comes
+                // from this process itself, where it is a plain pointer. Proxy it with a block allocated
+                // for Explorer, the same way DockSpace.Position sends the dock's own calls.
                 var bytes = new byte[data.cbData];
                 Marshal.Copy(data.lpData, bytes, 0, bytes.Length);
                 if (AppBar(wParam, bytes) is { } proxied)
