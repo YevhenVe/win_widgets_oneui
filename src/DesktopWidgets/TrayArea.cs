@@ -142,6 +142,19 @@ internal sealed class TrayArea : IDisposable
                 Marshal.Copy(data.lpData, bytes, 0, bytes.Length);
                 added = Notify(bytes);
             }
+            else if (data.dwData == IntPtr.Zero && data.cbData >= 64)
+            {
+                // SHAppBarMessage: shell32 sends it to the first Shell_TrayWnd, which is this stand-in.
+                // Calls that answer through shared memory (ABM_GETTASKBARPOS, ABM_QUERYPOS, ABM_SETPOS)
+                // carry a block allocated for this process, so forwarding as-is leaves Explorer unable
+                // to read or write it and the caller gets E_NOTIMPL. Muse 7.19 crashed on exactly that
+                // while creating its floating window. Proxy it with a block allocated for Explorer,
+                // the same way DockSpace.Position sends the dock's own calls.
+                var bytes = new byte[data.cbData];
+                Marshal.Copy(data.lpData, bytes, 0, bytes.Length);
+                if (AppBar(wParam, bytes) is { } proxied)
+                    return proxied;
+            }
             else if (data.dwData == new IntPtr(3) && data.cbData >= 40)
             {
                 var bytes = new byte[data.cbData];
@@ -161,6 +174,97 @@ internal sealed class TrayArea : IDisposable
 
     private static IntPtr Forward(IntPtr tray, int msg, IntPtr wParam, IntPtr lParam) =>
         SendMessageTimeout(tray, msg, wParam, lParam, SMTO_ABORTIFHUNG, 3000, out var result) == IntPtr.Zero ? IntPtr.Zero : result;
+
+    /// <summary>
+    /// An SHAppBarMessage call that arrived at the stand-in, proxied to Explorer. The buffer is the
+    /// 64 byte form shell32 sends: a 40 byte APPBARDATA, the call at 40, a shared block handle at 48
+    /// and the caller's process at 56. Null when there is no shared block to proxy, so the caller
+    /// forwards the message as it is.
+    /// </summary>
+    private static IntPtr? AppBar(IntPtr wParam, byte[] bytes)
+    {
+        var block = new IntPtr(BitConverter.ToInt64(bytes, 48));
+        var caller = BitConverter.ToUInt32(bytes, 56);
+        var tray = WindowsTaskbar.Tray;
+        if (block == IntPtr.Zero || caller == 0 || tray == IntPtr.Zero)
+            return null;
+        GetWindowThreadProcessId(tray, out var explorer);
+        if (explorer == 0)
+            return null;
+        var bar = new byte[40];
+        var old = SHLockShared(block, caller);
+        if (old == IntPtr.Zero)
+            return null;
+        Marshal.Copy(old, bar, 0, bar.Length);
+        SHUnlockShared(old);
+        var pinned = GCHandle.Alloc(bar, GCHandleType.Pinned);
+        IntPtr shared;
+        try
+        {
+            shared = SHAllocShared(pinned.AddrOfPinnedObject(), bar.Length, explorer);
+        }
+        finally
+        {
+            pinned.Free();
+        }
+        if (shared == IntPtr.Zero)
+            return null;
+        try
+        {
+            var sent = (byte[])bytes.Clone();
+            BitConverter.GetBytes(shared.ToInt64()).CopyTo(sent, 48);
+            BitConverter.GetBytes(explorer).CopyTo(sent, 56);
+            var body = Marshal.AllocHGlobal(sent.Length);
+            try
+            {
+                Marshal.Copy(sent, 0, body, sent.Length);
+                var copy = new COPYDATASTRUCT { dwData = IntPtr.Zero, cbData = sent.Length, lpData = body };
+                var copyPtr = Marshal.AllocHGlobal(Marshal.SizeOf<COPYDATASTRUCT>());
+                try
+                {
+                    Marshal.StructureToPtr(copy, copyPtr, false);
+                    var answer = Forward(tray, WM_COPYDATA, wParam, copyPtr);
+                    var changed = SHLockShared(shared, explorer);
+                    if (changed != IntPtr.Zero)
+                    {
+                        Marshal.Copy(changed, bar, 0, bar.Length);
+                        SHUnlockShared(changed);
+                        var back = SHLockShared(block, caller);
+                        if (back != IntPtr.Zero)
+                        {
+                            Marshal.Copy(bar, 0, back, bar.Length);
+                            SHUnlockShared(back);
+                        }
+                    }
+                    return answer;
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(copyPtr);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(body);
+            }
+        }
+        finally
+        {
+            SHFreeShared(shared, explorer);
+        }
+    }
+
+    [DllImport("shlwapi.dll")]
+    private static extern IntPtr SHAllocShared(IntPtr data, int size, uint process);
+
+    [DllImport("shlwapi.dll")]
+    private static extern IntPtr SHLockShared(IntPtr block, uint process);
+
+    [DllImport("shlwapi.dll")]
+    private static extern bool SHUnlockShared(IntPtr data);
+
+    [DllImport("shlwapi.dll")]
+    private static extern bool SHFreeShared(IntPtr block, uint process);
 
     /// <summary>Shell_NotifyIcon: an 8 byte header, then NOTIFYICONDATA with 32 bit handles. True when an icon was added.</summary>
     private bool Notify(byte[] d)
