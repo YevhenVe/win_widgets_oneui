@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1 — 2026-12-25
+
+### Fixed
+- Own taskbar: while it was on, some programs crashed at the start (Muse, for one) and others could not show progress or a badge on their taskbar icon. Windows looks for its list of windows on the first taskbar it finds, which was the dock's stand-in without one.
+- Own taskbar: questions about the taskbar's position asked from within the dock itself got an empty answer.
+
 ## 1.4.0 — 2026-12-24
 
 ### New
