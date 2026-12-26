@@ -294,6 +294,9 @@ internal sealed class TrayArea : IDisposable
             }
             else if (action is NIM_ADD or NIM_MODIFY)
             {
+                // An icon with a GUID may be changed by that alone, without its window (Muse shows its icon this way).
+                if (window == IntPtr.Zero && item is not null)
+                    window = item.Window;
                 var isNew = item is null || item.Window != window;
                 if (isNew)
                 {
