@@ -78,7 +78,6 @@ public abstract class WidgetWindow : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         ShowActivated = false;
-        SizeToContent = SizeToContent.WidthAndHeight;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = config.Left;
         Top = config.Top;
@@ -350,6 +349,8 @@ public abstract class WidgetWindow : Window
         scale = Math.Round(Math.Clamp(scale, MinScale, MaxScale), 2);
         Config.Scale = scale;
         _scale.ScaleX = _scale.ScaleY = scale;
+        // Not SizeToContent: that stops following once Windows has resized the window for a monitor of another scale.
+        (Width, Height) = ((PillWidth + 2 * ShadowMargin) * scale, (PillHeight + 2 * ShadowMargin) * scale);
         KeepPlace();
     }
 
@@ -421,9 +422,11 @@ public abstract class WidgetWindow : Window
             var margin = ShadowMargin * Config.Scale;
             var x = (int)Math.Round(screen.Left + (place.Left - margin) * screen.Scale);
             var y = (int)Math.Round(screen.Top + (place.Top - margin) * screen.Scale);
+            var width = (int)Math.Ceiling(Math.Round((PillWidth + 2 * ShadowMargin) * Config.Scale * screen.Scale, 2));
+            var height = (int)Math.Ceiling(Math.Round((PillHeight + 2 * ShadowMargin) * Config.Scale * screen.Scale, 2));
             // Twice at most: a monitor with another scale resizes the window on the way.
-            for (var i = 0; i < 2 && Native.GetWindowRect(_hwnd, out var r) && (r.Left != x || r.Top != y); i++)
-                Native.SetWindowPos(_hwnd, IntPtr.Zero, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            for (var i = 0; i < 2 && Native.GetWindowRect(_hwnd, out var r) && (r.Left != x || r.Top != y || r.Right - r.Left != width || r.Bottom - r.Top != height); i++)
+                Native.SetWindowPos(_hwnd, IntPtr.Zero, x, y, width, height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             (Config.Left, Config.Top) = (Left, Top);
         }
         finally
