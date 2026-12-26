@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.2 — 2026-12-25
+
+### New
+- Widgets and the own taskbar follow your monitors. When one is unplugged, they move to the one that is left and fit its size, and everything is back in its place once the monitor returns. Each set of monitors keeps its own arrangement.
+
+### Fixed
+- Own taskbar: it could slip below the edge of the screen when the main monitor changed.
+- Widgets: a place Windows had moved them to while monitors changed was kept as if you had chosen it.
+- Own taskbar: notification icons were blurred. They are now drawn pixel for pixel.
+- Own taskbar: the size slider moved the bottom margin too.
+
 ## 1.4.1 — 2026-12-25
 
 ### Fixed
