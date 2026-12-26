@@ -68,8 +68,11 @@ public partial class App : Application
             SettingsStore.Save();
         }
 
+        SettingsStore.Current.TaskbarScreen ??= TaskbarWindow.ScreenKey(Screens.Primary()); // set before there was a size for each
         foreach (var config in SettingsStore.Current.Widgets)
             Open(config);
+        Places = new WidgetPlaces(() => _widgets);
+        Places.Apply();
 
         WindowsTaskbar.Restore(); // left hidden if both processes were killed
         _tray = new TrayIcon();
@@ -196,8 +199,12 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Where the widgets go when monitors come and go; none in the dock's process.</summary>
+    internal WidgetPlaces? Places { get; private set; }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        Places?.Dispose();
         TaskbarHost.Stop();
         _tray?.Dispose();
         if (_foregroundHook != IntPtr.Zero)
@@ -513,6 +520,7 @@ public partial class App : Application
         };
         _widgets.Add(widget);
         widget.Show();
+        Places?.Keep(widget);
         // Showing a window puts it on top of everything. Lower it straight away, before it is drawn: the
         // delayed check below skips while the desktop has focus, which it often has right after the tray menu.
         widget.LowerToDesktop();

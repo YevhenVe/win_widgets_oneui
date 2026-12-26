@@ -61,9 +61,13 @@ public sealed class DockPin
     public string? Shortcut { get; set; }
 }
 
+/// <summary>The dock's height and distance from the edge on one size of monitor; null: in proportion to the screen.</summary>
+public sealed record DockFit(int? Size = null, int? Margin = null);
+
 public sealed class AppSettings
 {
     public List<WidgetConfig> Widgets { get; set; } = new();
+    public List<WidgetLayout> WidgetLayouts { get; set; } = new(); // their places on each set of monitors, the latest first
     public string? City { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -90,6 +94,8 @@ public sealed class AppSettings
     public bool TaskbarDemo { get; set; } // the demo taskbar (TaskbarWindow.cs), in its own process
     public int? TaskbarSize { get; set; } // the dock's height; null: fitted to the Windows taskbar's space
     public int? TaskbarMargin { get; set; } // from the bottom of the screen; null: centred in that space
+    public string? TaskbarScreen { get; set; } // the size of the main monitor those two were set on ("2560x1440", in units)
+    public Dictionary<string, DockFit> DockFits { get; set; } = new(); // the same two, set on main monitors of other sizes
     public List<DockPin>? DockPins { get; set; } // the dock's pinned apps in order; null: not yet taken over from Windows
     public List<string>? DockTray { get; set; } // notification icons shown in the dock; null: as Windows has them
     public bool TaskbarReserve { get; set; } = true; // maximized windows end above the dock and follow its size

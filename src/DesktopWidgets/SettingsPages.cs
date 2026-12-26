@@ -298,8 +298,8 @@ public sealed partial class SettingsWindow
 
         page.Children.Add(Header(Strings.SizeHeader));
         page.Children.Add(Card(
-            SliderRow("\uE740", Strings.TaskbarSize, null, TaskbarWindow.MinSize, TaskbarWindow.MaxSize, () => TaskbarWindow.Metrics().Size, v => app.SetTaskbar(s => s.TaskbarSize = v)),
-            SliderRow(null, Strings.TaskbarMargin, null, 0, TaskbarWindow.MaxMargin, () => TaskbarWindow.Metrics().Margin, v => app.SetTaskbar(s => s.TaskbarMargin = v)),
+            SliderRow("\uE740", Strings.TaskbarSize, null, TaskbarWindow.MinSize, TaskbarWindow.MaxSize, () => TaskbarWindow.Metrics().Size, v => app.SetTaskbar(s => TaskbarWindow.SetFit(s, size: v))),
+            SliderRow(null, Strings.TaskbarMargin, null, 0, TaskbarWindow.MaxMargin, () => TaskbarWindow.Metrics().Margin, v => app.SetTaskbar(s => TaskbarWindow.SetFit(s, margin: v))),
             SwitchRow(null, Strings.TaskbarReserve, Strings.TaskbarReserveHint, () => Settings.TaskbarReserve, on => app.SetTaskbar(s => s.TaskbarReserve = on))));
 
         UIElement ButtonRow(string glyph, string name, Func<bool> get, Action<AppSettings, bool> set) => SwitchRow(glyph, name, null, get, on => app.SetTaskbar(s => set(s, on)));

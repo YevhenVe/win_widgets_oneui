@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -111,15 +113,24 @@ public abstract class WidgetWindow : Window
             // DragMove blocks until the button is released; if the widget didn't move it was a click.
             var (left, top) = (Left, Top);
             if (!Config.Locked)
-                DragMove();
+            {
+                IsDragged = true;
+                try
+                {
+                    DragMove();
+                }
+                finally
+                {
+                    IsDragged = false;
+                }
+                KeepPlace();
+            }
             if (Math.Abs(Left - left) < 2 && Math.Abs(Top - top) < 2)
                 OnClick();
         };
         LocationChanged += (_, _) =>
         {
-            Config.Left = Left;
-            Config.Top = Top;
-            QueueSave();
+            // Not noted here: Windows moves windows too, when a monitor goes. See WidgetPlaces.
             UpdateBackdrop();
         };
         PreviewMouseWheel += OnMouseWheel;
@@ -339,7 +350,7 @@ public abstract class WidgetWindow : Window
         scale = Math.Round(Math.Clamp(scale, MinScale, MaxScale), 2);
         Config.Scale = scale;
         _scale.ScaleX = _scale.ScaleY = scale;
-        QueueSave();
+        KeepPlace();
     }
 
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
@@ -368,6 +379,63 @@ public abstract class WidgetWindow : Window
             return;
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "DesktopWidgets.log");
         System.IO.File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+    }
+
+    /// <summary>The user is moving it.</summary>
+    internal bool IsDragged { get; private set; }
+
+    private bool _moving;
+
+    private void KeepPlace()
+    {
+        if (_hwnd == IntPtr.Zero || _moving)
+            return;
+        (Config.Left, Config.Top) = (Left, Top);
+        App.Instance.Places?.Keep(this);
+        QueueSave();
+    }
+
+    /// <summary>Its place on the monitor its middle is on, or the nearest one.</summary>
+    internal WidgetPlace? PlaceOn(List<ScreenSpot> screens)
+    {
+        if (screens.Count == 0 || !Native.GetWindowRect(_hwnd, out var r))
+            return null;
+        double Off(double at, int from, int to) => Math.Max(0, Math.Max(from - at, at - to));
+        double x = (r.Left + r.Right) / 2.0, y = (r.Top + r.Bottom) / 2.0;
+        var index = Enumerable.Range(0, screens.Count).MinBy(i => Off(x, screens[i].Left, screens[i].Right) + Off(y, screens[i].Top, screens[i].Bottom));
+        var screen = screens[index];
+        var margin = ShadowMargin * Config.Scale;
+        return new WidgetPlace(index, Math.Round((r.Left - screen.Left) / screen.Scale + margin, 1), Math.Round((r.Top - screen.Top) / screen.Scale + margin, 1), Config.Scale);
+    }
+
+    /// <summary>Goes to a place on a monitor. In screen pixels, as WPF's own units depend on the monitor it is on.</summary>
+    internal void MoveTo(ScreenSpot screen, WidgetPlace place)
+    {
+        if (_hwnd == IntPtr.Zero || IsGone)
+            return;
+        _moving = true;
+        try
+        {
+            if (Math.Abs(Config.Scale - place.Scale) > 0.001)
+                ApplyScale(place.Scale);
+            var margin = ShadowMargin * Config.Scale;
+            var x = (int)Math.Round(screen.Left + (place.Left - margin) * screen.Scale);
+            var y = (int)Math.Round(screen.Top + (place.Top - margin) * screen.Scale);
+            // Twice at most: a monitor with another scale resizes the window on the way.
+            for (var i = 0; i < 2 && Native.GetWindowRect(_hwnd, out var r) && (r.Left != x || r.Top != y); i++)
+                Native.SetWindowPos(_hwnd, IntPtr.Zero, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            (Config.Left, Config.Top) = (Left, Top);
+        }
+        finally
+        {
+            _moving = false;
+        }
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        App.Instance.Places?.Schedule();
     }
 
     private void EnsureOnScreen()

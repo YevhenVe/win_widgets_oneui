@@ -53,6 +53,13 @@ internal sealed class DockSpace : IDisposable
         Settle(250);
     }
 
+    /// <summary>The main monitor is another one: starts over there, as Explorer keeps app bars by monitor.</summary>
+    public void ScreenChanged()
+    {
+        Remove();
+        Update();
+    }
+
     private void Settle(int ms)
     {
         _settle.Stop();

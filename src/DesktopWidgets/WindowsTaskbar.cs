@@ -71,7 +71,7 @@ internal static class WindowsTaskbar
     {
         if (!Native.GetWindowRect(Tray, out var r) || r.Right - r.Left <= r.Bottom - r.Top || r.Top <= 0)
             return null;
-        return (r.Bottom - r.Top) * System.Windows.SystemParameters.PrimaryScreenHeight / Native.PrimaryMonitor().Bottom;
+        return (r.Bottom - r.Top) / Screens.Primary().Scale;
     }
 
     /// <summary>Explorer's taskbar window, not the dock's stand-in for it (see TrayArea).</summary>

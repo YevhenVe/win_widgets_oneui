@@ -174,6 +174,7 @@ internal sealed partial class TaskbarWindow : Window
         // Foreground and minimize, then create..hide, cloak (virtual desktops, Store apps) and title changes.
         foreach (var (from, to) in new (uint, uint)[] { (0x0003, 0x0003), (0x0016, 0x0017), (0x8000, 0x8003), (0x8017, 0x8018) })
             _hooks.Add(Native.SetWinEventHook(from, to, IntPtr.Zero, _onWindowEvent, 0, 0, Native.WINEVENT_OUTOFCONTEXT));
+        Place();
         RefreshApps();
         UpdateLook();
         _tick.Start();
@@ -200,30 +201,106 @@ internal sealed partial class TaskbarWindow : Window
     }
 
     /// <summary>
-    /// The dock's height and its distance from the bottom of the screen: as set, or fitted to the
-    /// Windows taskbar's height.
+    /// The dock's height and its distance from the bottom of the main monitor: as set, or fitted to the Windows
+    /// taskbar's height. On a monitor of another size than they were set on, in proportion, unless set there too.
     /// </summary>
-    public static (int Size, int Margin) Metrics()
+    public static (int Size, int Margin) Metrics() => Metrics(Screens.Primary());
+
+    internal static (int Size, int Margin) Metrics(ScreenSpot screen)
     {
+        var settings = SettingsStore.Current;
         // Not from the work area: that follows the dock itself.
         var strip = Math.Max(MinSize, WindowsTaskbar.Height() ?? NaturalHeight + 24);
-        var size = SettingsStore.Current.TaskbarSize ?? (int)Math.Clamp(strip - 10, MinSize, NaturalHeight);
-        var margin = SettingsStore.Current.TaskbarMargin ?? (int)Math.Max(2, (strip - size) / 2);
+        var size = settings.TaskbarSize ?? (int)Math.Clamp(strip - 10, MinSize, NaturalHeight);
+        var margin = settings.TaskbarMargin ?? (int)Math.Max(2, (strip - size) / 2);
+        var key = ScreenKey(screen);
+        if (settings.TaskbarScreen is { } from && from != key && from.Split('x') is [var w, var h] && int.TryParse(w, out var width) && int.TryParse(h, out var height))
+        {
+            var own = settings.DockFits.GetValueOrDefault(key);
+            var factor = screen.FactorFrom(width, height);
+            size = own?.Size ?? (int)Math.Round(size * factor);
+            margin = own?.Margin ?? (int)Math.Round(margin * factor);
+        }
         return (Math.Clamp(size, MinSize, MaxSize), Math.Clamp(margin, 0, MaxMargin));
     }
 
+    internal static string ScreenKey(ScreenSpot screen) => $"{Math.Round(screen.Width):0}x{Math.Round(screen.Height):0}";
+
+    /// <summary>Notes a size chosen in the settings, for main monitors of this size.</summary>
+    internal static void SetFit(AppSettings settings, int? size = null, int? margin = null)
+    {
+        var key = ScreenKey(Screens.Primary());
+        if ((settings.TaskbarScreen ??= key) == key)
+        {
+            settings.TaskbarSize = size ?? settings.TaskbarSize;
+            settings.TaskbarMargin = margin ?? settings.TaskbarMargin;
+            return;
+        }
+        var fit = settings.DockFits.GetValueOrDefault(key) ?? new DockFit();
+        settings.DockFits[key] = new DockFit(size ?? fit.Size, margin ?? fit.Margin);
+    }
+
+    private ScreenSpot? _screen; // the main monitor as of the last Place
+    private int _placeTries;
+
     private void Place()
     {
-        var (size, margin) = Metrics();
+        var screen = Screens.Primary();
+        var (size, margin) = Metrics(screen);
         _dock.Height = size;
         _size.ScaleX = _size.ScaleY = size / NaturalHeight;
         // Room above the dock for its shadow and for a raised icon, which leaves the dock.
         var above = Math.Max(Shadow, Math.Ceiling(Raised * _size.ScaleY) + 2);
         _bar.Margin = new Thickness(Side, above, Side, margin);
-        (Width, Height) = (SystemParameters.PrimaryScreenWidth, above + size + margin);
-        (Left, Top) = (0, SystemParameters.PrimaryScreenHeight - Height);
+        var changed = _screen is not null && !_screen.SamePlace(screen);
+        (_screen, _height) = (screen, above + size + margin);
+        if (_hwnd == IntPtr.Zero)
+        {
+            // Close enough to open on the right monitor; put right once there is a window.
+            (Width, Height) = (screen.Width, _height);
+            (Left, Top) = (0, screen.Height - _height);
+        }
+        else
+        {
+            var r = Bounds(screen, _height);
+            Native.SetWindowPos(_hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+        }
         FitApps();
-        _space.Update();
+        if (changed)
+            _space.ScreenChanged();
+        else
+            _space.Update();
+    }
+
+    private double _height; // of the window, in units
+
+    /// <summary>The window's place in screen pixels: all along the bottom edge.</summary>
+    internal static Native.RECT Bounds(ScreenSpot screen, double height) => new()
+    {
+        Left = screen.Left,
+        Top = screen.Bottom - (int)Math.Ceiling(height * screen.Scale),
+        Right = screen.Right,
+        Bottom = screen.Bottom,
+    };
+
+    /// <summary>
+    /// Goes by where the window really is: while monitors change, Windows moves and resizes it after the dock has
+    /// already found its place, and not every change is announced.
+    /// </summary>
+    private void KeepPlace()
+    {
+        var screen = Screens.Primary();
+        if (_hwnd == IntPtr.Zero || _screen is null || !Native.GetWindowRect(_hwnd, out var r))
+            return;
+        if (_screen.SamePlace(screen) && r.Equals(Bounds(screen, _height)))
+        {
+            _placeTries = 0;
+            return;
+        }
+        if (_screen.SamePlace(screen) && ++_placeTries > 10)
+            return; // something else insists on moving it
+        Place();
+        UpdateLook();
     }
 
     /// <summary>Where maximized windows end: as far above the dock as it is from the screen edge, within reason.</summary>
@@ -231,15 +308,15 @@ internal sealed partial class TaskbarWindow : Window
     {
         if (!SettingsStore.Current.TaskbarReserve)
             return null;
-        var (size, margin) = Metrics();
-        var screen = Native.PrimaryMonitor().Bottom;
-        return screen - (int)Math.Round((size + margin + Math.Clamp(margin, 4, 12)) * screen / SystemParameters.PrimaryScreenHeight);
+        var screen = Screens.Primary();
+        var (size, margin) = Metrics(screen);
+        return screen.Bottom - (int)Math.Round((size + margin + Math.Clamp(margin, 4, 12)) * screen.Scale);
     }
 
     private void OnDisplayChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
     {
+        _placeTries = 0;
         Place();
-        FitApps();
         UpdateLook();
     }, DispatcherPriority.Background);
 
@@ -307,6 +384,7 @@ internal sealed partial class TaskbarWindow : Window
     private void Tick()
     {
         UpdateClock();
+        KeepPlace();
         if (ScreenRect(_dock) is not { } dock)
             return;
         WindowsTaskbar.Hide(); // Explorer shows it again now and then, e.g. after a restart
@@ -369,7 +447,7 @@ internal sealed partial class TaskbarWindow : Window
     private void Slide(bool show)
     {
         _shown = show;
-        var to = show ? 0 : Height;
+        var to = show ? 0 : _height;
         if (!Animated)
         {
             _slide.BeginAnimation(TranslateTransform.YProperty, null);
@@ -416,7 +494,7 @@ internal sealed partial class TaskbarWindow : Window
     {
         if (_apps.Children.Count == 0)
             return;
-        var room = (Width - 2 * (Side + GlassPill.SidePadding)) / _size.ScaleX - 2 * DividerWidth - _left.ActualWidth - _right.ActualWidth;
+        var room = ((_screen?.Width ?? Width) - 2 * (Side + GlassPill.SidePadding)) / _size.ScaleX - 2 * DividerWidth - _left.ActualWidth - _right.ActualWidth;
         var need = _apps.Children.OfType<AppButton>().Count() * Cell + DividerWidth;
         _fit.ScaleX = _fit.ScaleY = Math.Clamp(room / need, 0.3, 1);
     }
