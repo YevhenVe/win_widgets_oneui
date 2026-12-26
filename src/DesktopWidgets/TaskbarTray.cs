@@ -62,7 +62,7 @@ internal sealed partial class TaskbarWindow
             if (drag.Index >= 0)
                 shown.Insert(Math.Min(drag.Index, shown.Count), moving);
         }
-        Fill(_tray, shown, 30, 18, _bar);
+        Fill(_tray, shown, 30, _size.ScaleX, _bar);
         _panel?.Fill(items.Where(i => !shown.Contains(i)).ToList());
         Dispatcher.InvokeAsync(NoteTrayPlaces, DispatcherPriority.Loaded);
     }
@@ -78,13 +78,13 @@ internal sealed partial class TaskbarWindow
     }
 
     /// <summary>Shows the icons in a panel, keeping the views of those that stay.</summary>
-    private void Fill(Panel panel, List<TrayItem> items, double cell, double icon, FrameworkElement root)
+    private void Fill(Panel panel, List<TrayItem> items, double cell, double scale, FrameworkElement root)
     {
         var old = panel.Children.OfType<TrayButton>().ToList();
-        var views = items.Select(item => old.FirstOrDefault(v => v.Item == item) ?? new TrayButton(this, item, cell, icon, root)).ToList();
+        var views = items.Select(item => old.FirstOrDefault(v => v.Item == item) ?? new TrayButton(this, item, cell, root)).ToList();
         foreach (var view in views)
         {
-            view.Refresh();
+            view.Refresh(scale, _screen?.Scale ?? 1);
             view.Opacity = _trayDrag?.Key == view.Item.Key ? 0.35 : 1;
         }
         if (views.SequenceEqual(old))
@@ -93,20 +93,42 @@ internal sealed partial class TaskbarWindow
         views.ForEach(v => panel.Children.Add(v));
     }
 
+    /// <summary>
+    /// How many screen pixels wide to draw an icon. Programs make them for 16 units, and any stretching blurs so few
+    /// pixels: they are shown as they are, unless that is far from the size wanted.
+    /// </summary>
+    internal static int IconPixels(int pixels, double scale, double dpi)
+    {
+        var wanted = 16 * dpi * (Math.Abs(scale - 1) < 0.3 ? 1 : scale);
+        return pixels > wanted * 0.7 && pixels < wanted * 1.3 ? pixels : (int)Math.Round(wanted);
+    }
+
+    /// <summary>Gives an image element that size; <paramref name="scale"/> is what the element itself is scaled by.</summary>
+    private static void SizeIcon(Image image, ImageSource? source, double scale, double dpi)
+    {
+        image.Source = source;
+        if (source is not System.Windows.Media.Imaging.BitmapSource bitmap)
+            return;
+        var pixels = IconPixels(bitmap.PixelWidth, scale, dpi);
+        image.Width = image.Height = pixels / (scale * dpi);
+        // The centred dock and its scale leave icons between two pixels: this draws them on whole ones.
+        image.SnapsToDevicePixels = true;
+        RenderOptions.SetBitmapScalingMode(image, pixels == bitmap.PixelWidth ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+    }
+
     private sealed class TrayButton : Border
     {
         private readonly Image _image;
 
         public TrayItem Item { get; }
 
-        public TrayButton(TaskbarWindow owner, TrayItem item, double cell, double icon, FrameworkElement root)
+        public TrayButton(TaskbarWindow owner, TrayItem item, double cell, FrameworkElement root)
         {
             Item = item;
             (Width, Height) = (cell, Math.Max(cell, 34));
             CornerRadius = new CornerRadius(9);
             Background = Brushes.Transparent;
-            Child = _image = new Image { Width = icon, Height = icon, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
+            Child = _image = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             MouseEnter += (_, _) => Background = new SolidColorBrush(Color.FromArgb(0x2C, 0x90, 0x90, 0x90));
             MouseLeave += (_, _) => Background = Brushes.Transparent;
             MouseRightButtonUp += (_, e) =>
@@ -126,9 +148,9 @@ internal sealed partial class TaskbarWindow
                 Keys(VK_LWIN, 'A');
         }
 
-        public void Refresh()
+        public void Refresh(double scale, double dpi)
         {
-            _image.Source = Item.Icon;
+            SizeIcon(_image, Item.Icon, scale, dpi);
             ToolTip = Item.Tip.Length > 0 ? Item.Tip : null;
         }
     }
@@ -141,6 +163,8 @@ internal sealed partial class TaskbarWindow
     {
         _trayShown = ShownKeys(_area.Items()).ToList();
         _trayDrag = (button.Item.Key, _trayShown.IndexOf(button.Item.Key));
+        var picture = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        SizeIcon(picture, button.Item.Icon, 1, _screen?.Scale ?? 1);
         _ghost = new Window
         {
             WindowStyle = WindowStyle.None,
@@ -153,7 +177,7 @@ internal sealed partial class TaskbarWindow
             ResizeMode = ResizeMode.NoResize,
             Width = 28,
             Height = 28,
-            Content = new Image { Source = button.Item.Icon },
+            Content = picture,
         };
         MoveTrayDrag();
         _ghost.Show();
@@ -257,7 +281,7 @@ internal sealed partial class TaskbarWindow
 
         public void Fill(List<TrayItem> items)
         {
-            _owner.Fill(_icons, items, CellSize, 20, (FrameworkElement)Content);
+            _owner.Fill(_icons, items, CellSize, 1, (FrameworkElement)Content);
             // Icons in the dock move the arrow, even when the panel keeps its size.
             Dispatcher.InvokeAsync(Reposition, DispatcherPriority.Loaded);
         }

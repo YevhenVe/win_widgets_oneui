@@ -230,14 +230,16 @@ internal sealed partial class TaskbarWindow : Window
     internal static void SetFit(AppSettings settings, int? size = null, int? margin = null)
     {
         var key = ScreenKey(Screens.Primary());
+        var now = Metrics();
         if ((settings.TaskbarScreen ??= key) == key)
         {
+            // The margin that goes with the size by itself stays as it is once the size is chosen: one slider moves one thing.
+            settings.TaskbarMargin = margin ?? settings.TaskbarMargin ?? now.Margin;
             settings.TaskbarSize = size ?? settings.TaskbarSize;
-            settings.TaskbarMargin = margin ?? settings.TaskbarMargin;
             return;
         }
         var fit = settings.DockFits.GetValueOrDefault(key) ?? new DockFit();
-        settings.DockFits[key] = new DockFit(size ?? fit.Size, margin ?? fit.Margin);
+        settings.DockFits[key] = new DockFit(size ?? fit.Size, margin ?? fit.Margin ?? now.Margin);
     }
 
     private ScreenSpot? _screen; // the main monitor as of the last Place
@@ -266,6 +268,8 @@ internal sealed partial class TaskbarWindow : Window
             Native.SetWindowPos(_hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
         }
         FitApps();
+        if (_hwnd != IntPtr.Zero)
+            UpdateTray(); // its icons are sized in screen pixels
         if (changed)
             _space.ScreenChanged();
         else
