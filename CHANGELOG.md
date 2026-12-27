@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.3 — 2026-12-27
+
+### Fixed
+- Own taskbar: the notification icons of some programs (Muse, for one) were missing. They show their icon by its number alone, without naming their window, and the dock did not follow that.
+
 ## 1.4.2 — 2026-12-25
 
 ### New
