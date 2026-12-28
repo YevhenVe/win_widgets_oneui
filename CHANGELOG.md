@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-27
 
 ### New
 - Own taskbar: window previews. Rest the mouse on an app's icon to see its windows as small live pictures; click one to switch to it, or close it with the cross. A click on an app with several windows shows them at once. Can be turned off.
