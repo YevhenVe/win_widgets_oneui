@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### New
+- Own taskbar: a Start menu of its own, on glass. Your picture and name, a search that filters while you type (also in the wrong keyboard layout), Quick Access and all apps. Sort by your own order, name or date; show a grid or a list in three sizes; drag apps to reorder them or to pin them to the dock. Lock, sign out, sleep, hibernate, shut down and restart are behind the power button. Click your picture for the account settings, right-click it to choose another. It starts with what is pinned to Windows' Start. It opens in the middle of the screen, next to the dock. The Windows key opens it too; the settings can give the key, or the button as well, back to Windows' own.
+- Own taskbar: the phone from Phone Link beside the Start menu, with its battery, messages, calls, photos and what is recent. Can be turned off.
+- Own taskbar: files dropped on an app's icon open in that app. Hold them there for a moment and its window comes to the front.
+
+### Changed
+- Menus, their submenus and tooltips are made of the same glass as the widgets, the dock and its cards, and follow the same settings.
+- The Roundness slider now also shapes what is inside the cards and the plates under the dock's icons.
+- Own taskbar: it waits for windows to change instead of checking them about seven times a second.
+
+### Fixed
+- The thin line around the widgets was missing at smooth corners.
+- With liquid glass off, the widgets and the dock showed coarse pixels when the blur was low.
+- Tooltips and menus showed up as a blur in the glass under them.
+
 ## 1.5.1 — 2026-12-28
 
 ### Fixed

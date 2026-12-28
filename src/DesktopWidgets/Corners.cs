@@ -100,28 +100,6 @@ internal static class Corners
         }
     }
 
-    /// <summary>Turns a border into the thin outline of the shape (a squircle ring when corners are smooth).</summary>
-    public static void Outline(Border border, double radius, double width, double height, double thickness, Brush brush)
-    {
-        if (Smooth && width > 0 && height > 0)
-        {
-            border.CornerRadius = new CornerRadius(0);
-            border.BorderThickness = new Thickness(0);
-            border.Background = brush;
-            var half = thickness / 2;
-            var ring = Squircle(new Rect(half, half, Math.Max(0, width - thickness), Math.Max(0, height - thickness)), Math.Max(0, radius - half));
-            border.OpacityMask = Mask(new GeometryDrawing(null, new Pen(Brushes.Black, thickness), ring), width, height);
-        }
-        else
-        {
-            border.CornerRadius = new CornerRadius(radius);
-            border.BorderThickness = new Thickness(thickness);
-            border.BorderBrush = brush;
-            border.Background = null;
-            border.OpacityMask = null;
-        }
-    }
-
     private static Brush Mask(Drawing drawing, double width, double height)
     {
         var box = new Rect(0, 0, width, height);

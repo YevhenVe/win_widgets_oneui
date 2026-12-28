@@ -9,8 +9,6 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -29,7 +27,7 @@ internal sealed partial class TaskbarWindow : Window
     private const double Side = 10;     // from the ends of its side of the screen
     private const double Shadow = 20;   // transparent room on its inner side for the drop shadow
     private const double Cell = 48, Plate = 40;
-    public const int MaxLift = 40, MaxFps = 120;
+    public const int MaxLift = 40, MaxFps = Motion.MaxFps;
     private static readonly FontFamily Glyphs = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     private readonly Grid _bar = new();
@@ -43,7 +41,11 @@ internal sealed partial class TaskbarWindow : Window
     private readonly StackPanel _apps = new() { Orientation = Orientation.Horizontal };
     private readonly TextBlock _time = new() { FontSize = 14, FontWeight = FontWeights.SemiBold };
     private readonly TextBlock _date = new() { FontSize = 11.5, Opacity = 0.8 };
-    private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(SlowTick) };
+    private const int SlowTick = 1000, QuickTick = 150; // window events do the rest; quick only while the mouse has to be watched
+    private readonly DispatcherTimer _look = new() { Interval = TimeSpan.FromMilliseconds(60) }; // soon after such an event
+    private IntPtr _moves; // the hook for the window in front
+    private uint _movesOf;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private readonly List<IntPtr> _hooks = new();
     private readonly Native.WinEventProc _onWindowEvent;
@@ -93,7 +95,7 @@ internal sealed partial class TaskbarWindow : Window
         _arrow.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
-            ShowMenu(menu => Item(menu, Strings.TrayWindows, OpenWindowsIcons));
+            ShowMenu(menu => Menus.Item(menu, Strings.TrayWindows, OpenWindowsIcons));
         };
         _sound = SoundButton();
         _battery = BatteryButton();
@@ -119,26 +121,27 @@ internal sealed partial class TaskbarWindow : Window
             e.Handled = true;
             ShowMenu(menu =>
             {
-                Item(menu, Strings.TaskManager, OpenTaskManager);
-                Item(menu, Strings.DockLocked, ToggleLocked, SettingsStore.Current.DockLocked);
-                Item(menu, Strings.DockCovered, ToggleCovered, SettingsStore.Current.DockCovered);
+                Menus.Item(menu, Strings.TaskManager, OpenTaskManager);
+                Menus.Item(menu, Strings.DockLocked, ToggleLocked, SettingsStore.Current.DockLocked);
+                Menus.Item(menu, Strings.DockCovered, ToggleCovered, SettingsStore.Current.DockCovered);
                 var place = new MenuItem { Header = new TextBlock { Text = Strings.DockEdge } };
                 foreach (var (edge, name) in Edges)
-                    Item(place, name, () => ChooseEdge(edge), edge == _edge);
+                    Menus.Item(place, name, () => ChooseEdge(edge), edge == _edge);
                 menu.Items.Add(place);
                 menu.Items.Add(new Separator());
-                Item(menu, Strings.TaskbarSettings, OpenSettings);
-                Item(menu, Strings.TaskbarTurnOff, () => Application.Current.Shutdown());
+                Menus.Item(menu, Strings.TaskbarSettings, OpenSettings);
+                Menus.Item(menu, Strings.TaskbarTurnOff, () => Application.Current.Shutdown());
             });
         };
         _bar.Children.Add(_dock);
         _left.SizeChanged += (_, _) => FitApps();
         _right.SizeChanged += (_, _) => FitApps();
         Content = _bar;
+        AttachDrops();
         _space = new DockSpace(SpaceEnd);
         Place();
 
-        _backdrop = new LiveBackdrop(() => ScreenRect(_dock) is { } r ? (CaptureArea(r), _hwnd) : null, behind =>
+        _backdrop = new LiveBackdrop(() => ScreenRect(_dock) is { } r ? (Glass.Area(r, Band(r)), _hwnd) : null, behind =>
         {
             (_live, _behind) = (true, behind);
             UpdateLook();
@@ -147,23 +150,43 @@ internal sealed partial class TaskbarWindow : Window
         _tick.Tick += (_, _) => Tick();
         _refresh.Tick += (_, _) =>
         {
+            if (CardWindow.Moving)
+                return; // comes again
             _refresh.Stop();
             RefreshApps();
         };
-        _onWindowEvent = (_, _, _, idObject, _, _, _) =>
+        _look.Tick += (_, _) =>
         {
-            if (idObject == 0 && !_refresh.IsEnabled)
-                _refresh.Start();
+            if (CardWindow.Moving)
+                return; // comes again
+            _look.Stop();
+            Tick();
         };
-        Backdrop.Changed += UpdateLook;
+        _onWindowEvent = (_, kind, _, idObject, _, _, _) =>
+        {
+            if (idObject != 0)
+                return;
+            if (!_look.IsEnabled)
+                _look.Start();
+            if (kind != LocationChange && !_refresh.IsEnabled)
+                _refresh.Start();
+            if (kind == 0x0003)
+                FollowFront();
+        };
+        Glass.Changed += UpdateLook;
+        _prepare.Tick += (_, _) => PrepareStart();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         Closed += (_, _) =>
         {
             _tick.Stop();
+            _look.Stop();
             _refresh.Stop();
             _backdrop.Stop();
             _panel?.Close();
             _startPanel?.Close();
+            _prepare.Stop();
+            _startMenu?.Close();
+            DropStart();
             ClosePreview();
             _area.Dispose();
             _connection.Dispose();
@@ -172,9 +195,11 @@ internal sealed partial class TaskbarWindow : Window
             _wifiPanel?.Close();
             _space.Dispose();
             WindowsTaskbar.Restore();
+            if (_moves != IntPtr.Zero)
+                Native.UnhookWinEvent(_moves);
             foreach (var hook in _hooks)
                 Native.UnhookWinEvent(hook);
-            Backdrop.Changed -= UpdateLook;
+            Glass.Changed -= UpdateLook;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         };
     }
@@ -195,6 +220,7 @@ internal sealed partial class TaskbarWindow : Window
         // Foreground and minimize, then create..hide, cloak (virtual desktops, Store apps) and title changes.
         foreach (var (from, to) in new (uint, uint)[] { (0x0003, 0x0003), (0x0016, 0x0017), (0x8000, 0x8003), (0x8017, 0x8018) })
             _hooks.Add(Native.SetWinEventHook(from, to, IntPtr.Zero, _onWindowEvent, 0, 0, Native.WINEVENT_OUTOFCONTEXT));
+        FollowFront();
         Place();
         RefreshApps();
         UpdateLook();
@@ -206,6 +232,8 @@ internal sealed partial class TaskbarWindow : Window
             MoveWindowsTaskbar();
         }, DispatcherPriority.ApplicationIdle);
         StartTray();
+        if (SettingsStore.Current.Start.On)
+            WarmStart();
         if (SettingsStore.Current.DockPins is null)
             SaveLists();
     }
@@ -216,7 +244,7 @@ internal sealed partial class TaskbarWindow : Window
         try
         {
             using var output = Console.OpenStandardOutput();
-            output.Write(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new DockLists(_pins, _trayShown, SettingsStore.Current.DockLocked, SettingsStore.Current.DockEdge, SettingsStore.Current.DockCovered)) + "\n"));
+            output.Write(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new DockLists(_pins, _trayShown, SettingsStore.Current.DockLocked, SettingsStore.Current.DockEdge, SettingsStore.Current.DockCovered, SettingsStore.Current.Start)) + "\n"));
             output.Flush();
         }
         catch (Exception)
@@ -451,6 +479,7 @@ internal sealed partial class TaskbarWindow : Window
         _placeTries = 0;
         Place();
         UpdateLook();
+        KeepStartReady();
     }, DispatcherPriority.Background);
 
     /// <summary>Applies settings changed in the widgets' menu.</summary>
@@ -469,6 +498,7 @@ internal sealed partial class TaskbarWindow : Window
             button.Update();
         UpdateLayout();
         UpdateLook();
+        KeepStartReady();
     }
 
     // Look
@@ -493,31 +523,31 @@ internal sealed partial class TaskbarWindow : Window
     }
 
     /// <summary>The screen under the dock without the dock itself, for the glass over other windows.</summary>
-    private LiquidGlass.Source? Capture() => ScreenRect(_dock) is { } r ? Capture(r, _hwnd) : null;
+    private LiquidGlass.Source? Capture() => ScreenRect(_dock) is { } r ? Glass.Behind(r, Band(r), _hwnd) : null;
 
-    private LiquidGlass.Source? Capture(Native.RECT r, IntPtr without)
-    {
-        var area = CaptureArea(r);
-        return Native.CaptureScreenWithout(without, area) is { } pixels
-            ? new LiquidGlass.Source(pixels, area)
-            : null;
-    }
-
-    /// <summary>The part of the screen the glass at <paramref name="r"/> shows, with room for the blur and the bent edge.</summary>
-    private static Native.RECT CaptureArea(Native.RECT r)
-    {
-        var screen = Native.VirtualScreen();
-        var margin = LiquidGlass.Reach(Math.Min(r.Right - r.Left, r.Bottom - r.Top) / 2.0) + 8;
-        return new Native.RECT
-        {
-            Left = Math.Max(screen.Left, r.Left - margin),
-            Top = Math.Max(screen.Top, r.Top - margin),
-            Right = Math.Min(screen.Right, r.Right + margin),
-            Bottom = Math.Min(screen.Bottom, r.Bottom + margin),
-        };
-    }
+    /// <summary>Half its thickness: the glass bends no further than that.</summary>
+    private static double Band(Native.RECT r) => Math.Min(r.Right - r.Left, r.Bottom - r.Top) / 2.0;
 
     // Showing and hiding
+
+    private const uint LocationChange = 0x800B;
+
+    /// <summary>
+    /// Hears when the window in front is moved, maximized or goes full screen. Only of that one's thread: of all of
+    /// them, every movement of the mouse would come along.
+    /// </summary>
+    private void FollowFront()
+    {
+        var thread = GetWindowThreadProcessId(Native.GetForegroundWindow(), out _);
+        if (thread == _movesOf && _moves != IntPtr.Zero)
+            return;
+        if (_moves != IntPtr.Zero)
+            Native.UnhookWinEvent(_moves);
+        (_movesOf, _moves) = (thread, thread == 0 ? IntPtr.Zero : Native.SetWinEventHook(LocationChange, LocationChange, IntPtr.Zero, _onWindowEvent, 0, thread, Native.WINEVENT_OUTOFCONTEXT));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
 
     private void Tick()
     {
@@ -527,7 +557,9 @@ internal sealed partial class TaskbarWindow : Window
             return;
         WindowsTaskbar.Hide(); // Explorer shows it again now and then, e.g. after a restart
 
-        var show = !Native.IsFullScreenOver(Native.GetForegroundWindow(), dock) && !MakesWay(dock);
+        var full = Native.IsFullScreenOver(Native.GetForegroundWindow(), dock);
+        WinKey.Enabled = SettingsStore.Current.Start is { On: true, WinKey: true } && !full; // a game keeps the key as it is
+        var show = !full && !MakesWay(dock);
         var live = show && Native.AnyAppWindowOver(new List<Native.RECT> { dock });
         if (live)
             _backdrop.Start();
@@ -539,6 +571,9 @@ internal sealed partial class TaskbarWindow : Window
         }
         if (show != _shown)
             Slide(show);
+        var pace = TimeSpan.FromMilliseconds(WatchesMouse ? QuickTick : SlowTick);
+        if (_tick.Interval != pace)
+            _tick.Interval = pace;
     }
 
     private static void OpenTaskManager()
@@ -570,31 +605,17 @@ internal sealed partial class TaskbarWindow : Window
     }
 
     /// <summary>Off in the dock's settings or in Windows itself.</summary>
-    private static bool Animated => SettingsStore.Current is { TaskbarAnimation: true, TaskbarFps: > 0 } && SystemParameters.ClientAreaAnimation;
 
     private static double Raised => SettingsStore.Current.TaskbarAnimation ? Math.Clamp(SettingsStore.Current.TaskbarLift, 0, MaxLift) : 0;
 
     /// <summary>Moves an icon or the dock; at the set frame rate, as each frame is drawn by the processor.</summary>
-    private static void Animate(TranslateTransform target, DependencyProperty axis, double? from, double to, int ms, EasingMode easing = EasingMode.EaseOut)
-    {
-        var animation = new DoubleAnimation { From = from, To = to, Duration = TimeSpan.FromMilliseconds(ms), EasingFunction = new CubicEase { EasingMode = easing } };
-        Timeline.SetDesiredFrameRate(animation, Math.Clamp(SettingsStore.Current.TaskbarFps, 1, MaxFps));
-        target.BeginAnimation(axis, animation);
-    }
-
     private void Slide(bool show)
     {
         _shown = show;
         if (!show)
             ClosePreview();
         var to = show ? 0 : _depth * (Outwards.X + Outwards.Y);
-        if (!Animated)
-        {
-            _slide.BeginAnimation(AcrossAxis, null);
-            _slide.SetValue(AcrossAxis, to);
-            return;
-        }
-        Animate(_slide, AcrossAxis, null, to, show ? 260 : 200, show ? EasingMode.EaseOut : EasingMode.EaseIn);
+        Motion.Shift(_slide, AcrossAxis, null, to, show ? 260 : 200, show ? Motion.Settle : Motion.Leave);
     }
 
     // Apps
@@ -763,8 +784,14 @@ internal sealed partial class TaskbarWindow : Window
         public void SlideFrom(double shift)
         {
             Shift = 0;
-            if (Math.Abs(shift) > 0.5 && Animated)
-                Animate(_move, _owner.AlongAxis, shift, 0, 190);
+            if (Math.Abs(shift) > 0.5 && Motion.On)
+                Motion.Shift(_move, _owner.AlongAxis, shift, 0, 190);
+        }
+
+        /// <summary>Moves aside for something held over the dock, or back.</summary>
+        public void Nudge(double to)
+        {
+            Motion.Shift(_move, _owner.AlongAxis, null, to, 140);
         }
 
         public AppButton(TaskbarWindow owner)
@@ -809,6 +836,7 @@ internal sealed partial class TaskbarWindow : Window
         /// <summary>Follows the settings.</summary>
         public void Update()
         {
+            _plate.Data = IconPlate.Shape(Plate);
             _plate.Fill = IconPlate.Fill(_icon.Source);
             _icon.Width = _icon.Height = _plate.Fill is null ? 34 : 28;
             (_mark.Width, _mark.Height) = _owner.Upright ? (3.5d, _markLength) : (_markLength, 3.5d);
@@ -837,16 +865,10 @@ internal sealed partial class TaskbarWindow : Window
             };
         }
 
-        private void Rise(double height)
+        public void Rise(double height)
         {
             var to = -height * (_owner.Outwards.X + _owner.Outwards.Y);
-            if (!Animated)
-            {
-                _lift.BeginAnimation(_owner.AcrossAxis, null); // a finished animation still holds the value
-                _lift.SetValue(_owner.AcrossAxis, to);
-            }
-            else
-                Animate(_lift, _owner.AcrossAxis, null, to, height > 0 ? 170 : 240);
+            Motion.Shift(_lift, _owner.AcrossAxis, null, to, height > 0 ? 170 : 240);
         }
     }
 
@@ -880,7 +902,7 @@ internal sealed partial class TaskbarWindow : Window
         foreach (var hwnd in app.Windows)
         {
             var title = TaskbarApps.Title(hwnd);
-            Item(menu, title.Length > 60 ? title[..60] + "…" : title, () => TaskbarApps.Activate(hwnd));
+            Menus.Item(menu, title.Length > 60 ? title[..60] + "…" : title, () => TaskbarApps.Activate(hwnd));
         }
     }
 
@@ -889,10 +911,10 @@ internal sealed partial class TaskbarWindow : Window
         AddWindows(menu, app);
         if (app.Windows.Count > 0)
             menu.Items.Add(new Separator());
-        Item(menu, app.Name, app.Launch);
-        Item(menu, app.Pin is null ? Strings.TaskbarPin : Strings.TaskbarUnpin, () => SetPinned(app, app.Pin is null));
+        Menus.Item(menu, app.Name, app.Launch);
+        Menus.Item(menu, app.Pin is null ? Strings.TaskbarPin : Strings.TaskbarUnpin, () => SetPinned(app, app.Pin is null));
         if (app.Windows.Count > 0)
-            Item(menu, app.Windows.Count > 1 ? Strings.TaskbarCloseAll : Strings.TaskbarClose, () => app.Windows.ForEach(TaskbarApps.Close));
+            Menus.Item(menu, app.Windows.Count > 1 ? Strings.TaskbarCloseAll : Strings.TaskbarClose, () => app.Windows.ForEach(TaskbarApps.Close));
     }
 
     // Building blocks
@@ -948,7 +970,7 @@ internal sealed partial class TaskbarWindow : Window
         }
     }
 
-    private static Border StartButton() => Button(new Path
+    private Border StartButton() => Button(new Path
     {
         Data = Geometry.Parse("M0,0 H8 V8 H0 Z M9.5,0 H17.5 V8 H9.5 Z M0,9.5 H8 V17.5 H0 Z M9.5,9.5 H17.5 V17.5 H9.5 Z"),
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -957,7 +979,7 @@ internal sealed partial class TaskbarWindow : Window
     {
         Path = new PropertyPath(TextElement.ForegroundProperty),
         RelativeSource = System.Windows.Data.RelativeSource.Self,
-    })), Strings.TaskbarStart, () => Keys(VK_LWIN), 42);
+    })), Strings.TaskbarStart, ToggleStart, 42);
 
     private static Border Glyph(string glyph, string tip, Action click) => Button(new TextBlock
     {
@@ -968,32 +990,13 @@ internal sealed partial class TaskbarWindow : Window
         VerticalAlignment = VerticalAlignment.Center,
     }, tip, click, 42);
 
-    private static Border Button(UIElement content, string? tip, Action click, double width = double.NaN)
-    {
-        var button = new Border { Child = content, Width = width, MaxHeight = 42, MinHeight = 34, CornerRadius = new CornerRadius(12), Background = Brushes.Transparent, ToolTip = tip };
-        button.MouseEnter += (_, _) => button.Background = new SolidColorBrush(Color.FromArgb(0x2C, 0x90, 0x90, 0x90));
-        button.MouseLeave += (_, _) => button.Background = Brushes.Transparent;
-        button.MouseLeftButtonUp += (_, e) =>
-        {
-            e.Handled = true;
-            click();
-        };
-        return button;
-    }
-
-    private static void Item(ItemsControl menu, string text, Action click, bool isChecked = false)
-    {
-        // A TextBlock, as an underscore in a plain header would become an access key.
-        var item = new MenuItem { Header = new TextBlock { Text = text }, IsChecked = isChecked };
-        item.Click += (_, _) => click();
-        menu.Items.Add(item);
-    }
+    private static Plate Button(UIElement content, string? tip, Action click, double width = double.NaN) =>
+        new() { Child = content, Width = width, MaxHeight = 42, MinHeight = 34, ToolTip = tip, Click = click };
 
     private void ShowMenu(Action<ContextMenu> fill)
     {
         ClosePreview();
-        var menu = new ContextMenu { Placement = PlacementMode.MousePoint };
-        fill(menu);
+        var menu = Menus.New(fill);
         var before = Native.GetForegroundWindow();
         menu.Closed += (_, _) =>
         {
@@ -1005,10 +1008,8 @@ internal sealed partial class TaskbarWindow : Window
                     Native.SetForegroundWindow(before);
             }, DispatcherPriority.Background);
         };
-        menu.IsOpen = _menuOpen = true;
-        // Without foreground the menu would not close when clicking elsewhere.
-        if (PresentationSource.FromVisual(menu) is HwndSource popup)
-            Native.SetForegroundWindow(popup.Handle);
+        _menuOpen = true;
+        Menus.Open(menu);
     }
 
     private void UpdateClock()
@@ -1070,25 +1071,14 @@ internal sealed partial class TaskbarWindow : Window
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT point);
 
-    /// <summary>The widgets' layers (glass, tint, thin outline) around a row of buttons.</summary>
-    private sealed class GlassPill : Grid
+    /// <summary>The dock's glass around a row of buttons, in the proportions of the widgets.</summary>
+    private sealed class GlassPill : Glass
     {
         public const double SidePadding = 9;
 
-        private readonly ShapeLayer _frostLayer = new(), _tint = new(), _outline = new(line: 1) { IsHitTestVisible = false };
-        private readonly ShapeLayer _hit = new() { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) }; // takes the mouse where the glass is clear
         private readonly Border _content = new(); // not cut to the shape: icons rise out of it
-        private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
-        private readonly GlassShadow _shadow = new(14, 3);
-        private readonly LiquidGlass _liquid = new();
-        private WriteableBitmap? _glass;
-        private ImageBrush? _glassBrush;
 
-        public GlassPill()
-        {
-            foreach (var layer in new FrameworkElement[] { _shadow, _frostLayer, _tint, _outline, _hit, _content })
-                Children.Add(layer);
-        }
+        public GlassPill() : base(14) => Children.Add(_content);
 
         public bool Upright
         {
@@ -1108,49 +1098,16 @@ internal sealed partial class TaskbarWindow : Window
         /// <summary>Redraws the pill at <paramref name="rect"/> over the wallpaper, or over <paramref name="behind"/> when given.</summary>
         public void UpdateLook(Native.RECT? rect, LiquidGlass.Source? behind)
         {
-            double w = ActualWidth, h = ActualHeight;
-            if (rect is not { } r || w <= 0 || h <= 0)
+            if (rect is not { } r)
                 return;
-            var settings = SettingsStore.Current;
-            var share = Math.Min(w, h) / WidgetWindow.PillHeight; // the widgets' proportions at this thickness
-            var radius = WidgetWindow.PillRadius * share;
-            var pixels = (r.Bottom - r.Top) / h;
-
-            foreach (var layer in new[] { _frostLayer, _tint, _outline, _hit })
-                layer.Shape(radius, w, h);
-            _outline.Background = WidgetWindow.TintBorder();
-            _tint.Background = WidgetWindow.TintBrush();
-            _shadow.Shape(radius, w, h);
-
-            var luminance = 0.25;
-            Brush background = Brushes.Transparent;
-            var area = Backdrop.Map(r);
-            if (behind is not null)
-                luminance = CardWindow.Luminance(behind, r);
-            else if (Backdrop.Image is not null)
-                luminance = Backdrop.Luminance(area);
-            if ((behind is not null || settings.LiquidGlass) &&
-                _liquid.Render(r, settings.LiquidGlass ? settings.Refraction / 100.0 : 0, radius * pixels, behind, minBand: WidgetWindow.PillMinBand * share * pixels, smooth: Corners.Smooth) is { } glass)
-            {
-                if (_glass != glass)
-                    (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });
-                background = _glassBrush!;
-            }
-            else if (settings.BlurAmount > 0 && Backdrop.Image is { } image)
-            {
-                _frost.ImageSource = image;
-                _frost.Viewbox = area;
-                background = _frost;
-            }
-            _frostLayer.Background = background;
-            _shadow.Visibility = settings.WidgetShadow && background != Brushes.Transparent ? Visibility.Visible : Visibility.Hidden; // under clear glass it would show
-            TextElement.SetForeground(this, WidgetWindow.UsesDarkText(luminance) ? WidgetWindow.DarkText : WidgetWindow.LightText);
+            var share = Math.Min(ActualWidth, ActualHeight) / WidgetWindow.PillHeight;
+            Paint(r, WidgetWindow.PillRadius * share, WidgetWindow.PillMinBand * share, behind);
         }
     }
 }
 
 /// <summary>What the dock tells the widgets to save.</summary>
-internal sealed record DockLists(List<DockPin> Pins, List<string>? Tray, bool? Locked = null, DockEdge? Edge = null, bool? Covered = null);
+internal sealed record DockLists(List<DockPin> Pins, List<string>? Tray, bool? Locked = null, DockEdge? Edge = null, bool? Covered = null, StartPrefs? Start = null);
 
 internal static class TaskbarExtensions
 {

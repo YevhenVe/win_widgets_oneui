@@ -1,23 +1,42 @@
-<!-- Modern (Windows 11-like) context menus for the tray and widgets, plus the controls of the location dialog.
-     The stock WPF templates hard-code XP-era light colours for submenus, separators and the icon
-     column, so they are replaced. Colours are DynamicResources set by App.ApplyMenuTheme (light/dark). -->
+<!-- Every menu and tip of the program, on the same glass as the widgets and cards (GlassPopup) and with the same
+     plates under what is pointed at (Plate), plus the controls of the location dialog. Text takes its colour from
+     the glass it is on; the Menu.* brushes, set by App.ApplyMenuTheme, are for windows with a plain background. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:w="clr-namespace:DesktopWidgets">
 
     <Style TargetType="ContextMenu">
-        <Setter Property="Foreground" Value="{DynamicResource Menu.Text}" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="13.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
         <Setter Property="HasDropShadow" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border Background="{DynamicResource Menu.Background}" BorderBrush="{DynamicResource Menu.Border}"
-                            BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,0,8,8">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.35" Direction="270" />
-                        </Border.Effect>
-                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
-                    </Border>
+                    <w:GlassPopup>
+                        <ItemsPresenter Margin="6" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </w:GlassPopup>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ToolTip">
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+        <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="MaxWidth" Value="420" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <w:GlassPopup Radius="12">
+                        <ContentPresenter Margin="11,6,11,7">
+                            <ContentPresenter.Resources>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextWrapping" Value="Wrap" />
+                                </Style>
+                            </ContentPresenter.Resources>
+                        </ContentPresenter>
+                    </w:GlassPopup>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -27,20 +46,20 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Separator">
-                    <Border Height="1" Margin="10,4" Background="{DynamicResource Menu.Separator}" />
+                    <Rectangle Height="1" Margin="10,5" Opacity="0.2" Fill="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType={x:Type w:Glass}}}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
     <Style TargetType="MenuItem">
-        <Setter Property="Foreground" Value="{DynamicResource Menu.Text}" />
+        <Setter Property="Foreground" Value="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType={x:Type w:Glass}}}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
                     <Grid>
-                        <Border x:Name="Bg" Background="Transparent" CornerRadius="4" MinHeight="30" Padding="0,4">
-                            <Grid>
+                        <w:Plate x:Name="Bg" Radius="11" Follows="False" MinHeight="32" Padding="0,4">
+                            <Grid x:Name="Row">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="28" />
                                     <ColumnDefinition Width="*" />
@@ -54,16 +73,12 @@
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                             </Grid>
-                        </Border>
-                        <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="2" VerticalOffset="-5" AllowsTransparency="True"
+                        </w:Plate>
+                        <Popup x:Name="PART_Popup" Placement="Right" AllowsTransparency="True"
                                Focusable="False" PopupAnimation="Fade" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
-                            <Border Background="{DynamicResource Menu.Background}" BorderBrush="{DynamicResource Menu.Border}"
-                                    BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,0,8,8">
-                                <Border.Effect>
-                                    <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.35" Direction="270" />
-                                </Border.Effect>
-                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
-                            </Border>
+                            <w:GlassPopup>
+                                <ItemsPresenter Margin="6" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </w:GlassPopup>
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -74,10 +89,10 @@
                             <Setter TargetName="Check" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Menu.Highlight}" />
+                            <Setter TargetName="Bg" Property="Hot" Value="True" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Foreground" Value="{DynamicResource Menu.DisabledText}" />
+                            <Setter TargetName="Row" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -102,19 +117,15 @@
     </Style>
 
     <Style TargetType="Button">
-        <Setter Property="Foreground" Value="{DynamicResource Menu.Text}" />
+        <Setter Property="Foreground" Value="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType={x:Type FrameworkElement}}}" />
         <Setter Property="Padding" Value="0,5" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bg" Background="{DynamicResource Menu.Highlight}" BorderBrush="{DynamicResource Menu.Border}"
-                            BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                    <w:Plate x:Name="Bg" Radius="11" Rest="0.12" Edge="True" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    </w:Plate>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Menu.Border}" />
-                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bg" Property="Opacity" Value="0.7" />
                         </Trigger>

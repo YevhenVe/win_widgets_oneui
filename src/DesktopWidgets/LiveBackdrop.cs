@@ -64,6 +64,7 @@ internal sealed class LiveBackdrop
         {
             var (last, spare) = (_last, _spare);
             _busy = true;
+            Native.FindPopups();
             var (pixels, same) = await Task.Run(() =>
             {
                 var captured = Native.CaptureScreenWithout(where.Window, where.Area, spare);

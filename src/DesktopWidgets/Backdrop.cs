@@ -100,14 +100,22 @@ internal static class Backdrop
     /// <summary>Blur strength 0..100 from the settings, as a radius in downscaled pixels.</summary>
     private static double Radius => Math.Clamp(SettingsStore.Current.BlurAmount, 0, 100) / 100.0 * MaxBlurRadius;
 
-    /// <summary>Re-applies the blur strength without reloading the wallpaper (used by the slider).</summary>
-    public static void BlurAmountChanged()
+    private static double _blurred; // the strength the small picture has
+
+    /// <summary>Brings the pictures in line with the settings: keeps the full one only while it is needed, and blurs the small one anew.</summary>
+    public static void Sync()
     {
+        SyncFull();
+        if (Radius == _blurred)
+            return;
         ReblurTimer.Stop();
         ReblurTimer.Start();
     }
 
-    // Full-resolution, unblurred wallpaper for liquid glass, kept only while it is on (~4 bytes per screen pixel).
+    // Full-resolution, unblurred wallpaper for the glass (~4 bytes per screen pixel). The small picture is no
+    // substitute: with little blur its pixels show.
+    private static bool NeedsFull => SettingsStore.Current.LiquidGlass || SettingsStore.Current.BlurAmount > 0;
+
     private static byte[] _fullPixels = Array.Empty<byte>();
     private static int _fullWidth, _fullHeight;
 
@@ -122,10 +130,9 @@ internal static class Backdrop
         return pixels.Length > 0;
     }
 
-    /// <summary>Builds or frees the full-resolution copy after liquid glass was switched.</summary>
-    public static void LiquidGlassChanged()
+    private static void SyncFull()
     {
-        if (SettingsStore.Current.LiquidGlass == (_fullPixels.Length > 0))
+        if (NeedsFull == (_fullPixels.Length > 0))
             return;
         try
         {
@@ -136,12 +143,11 @@ internal static class Backdrop
         {
             WidgetWindow.Log("full backdrop failed: " + ex.Message);
         }
-        Changed?.Invoke();
     }
 
     private static void BuildFull(List<MonitorWallpaper> monitors, WallpaperPosition position, Color background)
     {
-        if (!SettingsStore.Current.LiquidGlass)
+        if (!NeedsFull)
         {
             _fullPixels = Array.Empty<byte>();
             (_fullWidth, _fullHeight) = (0, 0);
@@ -292,6 +298,7 @@ internal static class Backdrop
 
     private static void SetImage(BitmapSource? image)
     {
+        _blurred = Radius;
         Image = image;
         if (image is null)
         {

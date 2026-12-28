@@ -18,6 +18,8 @@ internal static class MemoryTrim
     {
         Timer.Tick += (_, _) =>
         {
+            if (CardWindow.Moving)
+                return; // comes again
             Timer.Stop();
             Trim();
         };

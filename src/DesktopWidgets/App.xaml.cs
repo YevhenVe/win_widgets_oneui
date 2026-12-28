@@ -142,6 +142,8 @@ public partial class App : Application
         Backdrop.Initialize();
         var taskbar = new TaskbarWindow();
         taskbar.Show();
+        WinKey.Start(() => Dispatcher.InvokeAsync(taskbar.ToggleStart, System.Windows.Threading.DispatcherPriority.Send));
+        Exit += (_, _) => WinKey.Stop();
 
         string? latest = null;
         new Thread(() =>
@@ -161,11 +163,8 @@ public partial class App : Application
     {
         if (line is null)
             return;
-        var blur = SettingsStore.Current.BlurAmount;
         SettingsStore.LoadLine(line);
-        Backdrop.LiquidGlassChanged(); // does nothing unless it was switched
-        if (SettingsStore.Current.BlurAmount != blur)
-            Backdrop.BlurAmountChanged();
+        Glass.SettingsChanged();
         taskbar.SettingsChanged();
     }
 
@@ -237,64 +236,12 @@ public partial class App : Application
         widget.Remove();
     }
 
-    public void SetBlurAmount(int amount)
+    /// <summary>Changes a setting of the look, for everything at once: the widgets here, and the dock, as saving sends it there.</summary>
+    public void SetLook(Action<AppSettings> change)
     {
-        SettingsStore.Current.BlurAmount = amount;
+        change(SettingsStore.Current);
         SettingsStore.Save();
-        Backdrop.BlurAmountChanged();
-    }
-
-    public void SetWidgetShadow(bool enabled)
-    {
-        SettingsStore.Current.WidgetShadow = enabled;
-        SettingsStore.Save();
-        foreach (var w in _widgets)
-            w.ApplyShadow();
-    }
-
-    public void SetTint(int tint)
-    {
-        SettingsStore.Current.Tint = tint;
-        SettingsStore.Save();
-        foreach (var w in _widgets)
-            w.UpdateBackdrop();
-    }
-
-    public void SetLiquidGlass(bool enabled)
-    {
-        SettingsStore.Current.LiquidGlass = enabled;
-        SettingsStore.Save();
-        Backdrop.LiquidGlassChanged(); // loads or frees the full-resolution wallpaper, then redraws the widgets
-    }
-
-    public void SetRoundness(int roundness)
-    {
-        SettingsStore.Current.Roundness = roundness;
-        SettingsStore.Save();
-        foreach (var w in _widgets)
-        {
-            w.ApplyRoundness();
-            w.UpdateBackdrop();
-        }
-    }
-
-    public void SetSmoothCorners(bool enabled)
-    {
-        SettingsStore.Current.SmoothCorners = enabled;
-        SettingsStore.Save();
-        foreach (var w in _widgets)
-        {
-            w.ApplyRoundness();
-            w.UpdateBackdrop();
-        }
-    }
-
-    public void SetRefraction(int refraction)
-    {
-        SettingsStore.Current.Refraction = refraction;
-        SettingsStore.Save();
-        foreach (var w in _widgets)
-            w.UpdateBackdrop();
+        Glass.SettingsChanged();
     }
 
     /// <summary>Follows a switch of the Windows mode. Widget menus are recreated, as closed menus miss the change.</summary>
@@ -380,14 +327,6 @@ public partial class App : Application
             (byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb));
         brush.Freeze();
         return brush;
-    }
-
-    public void SetTextColor(TextColor color)
-    {
-        SettingsStore.Current.TextColor = color;
-        SettingsStore.Save();
-        foreach (var w in _widgets)
-            w.UpdateBackdrop();
     }
 
     public void SetFahrenheit(bool enabled)

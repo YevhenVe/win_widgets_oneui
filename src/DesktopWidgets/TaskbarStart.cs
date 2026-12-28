@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -75,19 +76,30 @@ internal sealed partial class TaskbarWindow
             open.Height = RowHeight;
             list.Children.Add(open);
             list.Children.Add(_power);
-            void AddPower(string text, Action run) => _power.Children.Add(Entry(text, run, 26));
-            var (sleep, hibernate) = Power.Allowed();
-            AddPower(Strings.PowerSignOut, () => Run("shutdown.exe", "/l"));
-            if (sleep)
-                AddPower(Strings.PowerSleep, () => Power.Suspend(false));
-            if (hibernate)
-                AddPower(Strings.PowerHibernate, () => Power.Suspend(true));
-            AddPower(Strings.PowerShutDown, () => Run("shutdown.exe", "/s /hybrid /t 0"));
-            AddPower(Strings.PowerRestart, () => Run("shutdown.exe", "/r /t 0"));
+            foreach (var (text, run) in PowerItems())
+                _power.Children.Add(Entry(text, run, 26));
             Add(Strings.StartDesktop, () => Keys(VK_LWIN, 'D'));
             Spare = _power.Children.Count * RowHeight;
             Body = list;
         }
+
+        /// <summary>What this PC can do to end or pause its work.</summary>
+        internal static IEnumerable<(string Text, Action Run)> PowerItems(bool lockToo = false)
+        {
+            var (sleep, hibernate) = Power.Allowed();
+            if (lockToo)
+                yield return (Strings.PowerLock, () => LockWorkStation());
+            yield return (Strings.PowerSignOut, () => Run("shutdown.exe", "/l"));
+            if (sleep)
+                yield return (Strings.PowerSleep, () => Power.Suspend(false));
+            if (hibernate)
+                yield return (Strings.PowerHibernate, () => Power.Suspend(true));
+            yield return (Strings.PowerShutDown, () => Run("shutdown.exe", "/s /hybrid /t 0"));
+            yield return (Strings.PowerRestart, () => Run("shutdown.exe", "/r /t 0"));
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool LockWorkStation();
 
         private const double RowHeight = 30;
 

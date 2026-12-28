@@ -295,7 +295,7 @@ internal sealed partial class TaskbarWindow
         return line;
     }
 
-    private static Border CardButton(UIElement content, Action click)
+    private static Plate CardButton(UIElement content, Action click)
     {
         var button = Button(content, null, click);
         button.MinHeight = 0;

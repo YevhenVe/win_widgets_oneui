@@ -67,6 +67,27 @@ public sealed class DockPin
     public string? Icon { get; set; }    // and the picture that goes with it
 }
 
+/// <summary>How the dock's Start menu orders its apps.</summary>
+public enum StartSort
+{
+    Own,
+    Name,
+    Date,
+}
+
+/// <summary>The dock's own Start menu, see StartMenu.cs.</summary>
+public sealed class StartPrefs
+{
+    public bool On { get; set; } = true; // else the button opens Windows' Start
+    public bool WinKey { get; set; } = true; // the Windows key opens it too
+    public bool Phone { get; set; } = true; // the phone from Phone Link beside it
+    public List<string>? Pins { get; set; } // Quick Access: ids of apps in order; null: not yet taken over from Windows
+    public bool AllApps { get; set; }
+    public StartSort Sort { get; set; }
+    public bool List { get; set; }
+    public int Size { get; set; } = 3; // of the icons, 1 .. 3
+}
+
 /// <summary>The dock's height and distance from the edge on one size of monitor; null: in proportion to the screen.</summary>
 public sealed record DockFit(int? Size = null, int? Margin = null);
 
@@ -105,6 +126,7 @@ public sealed class AppSettings
     public List<DockPin>? DockPins { get; set; } // the dock's pinned apps in order; null: not yet taken over from Windows
     public List<string>? DockTray { get; set; } // notification icons shown in the dock; null: as Windows has them
     public bool TaskbarReserve { get; set; } = true; // maximized windows end above the dock and follow its size
+    public StartPrefs Start { get; set; } = new();
     public bool DockCovered { get; set; } // maximized windows get the dock's place too, see TaskbarCover.cs
     public int DockDelay { get; set; } = 500; // ms the mouse has to rest there for the dock to come back
     public DockEdge DockEdge { get; set; } // the side of the screen it lies along

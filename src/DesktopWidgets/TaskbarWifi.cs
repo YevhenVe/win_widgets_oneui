@@ -290,10 +290,9 @@ internal sealed partial class TaskbarWindow
                     e.Handled = true;
                     Act();
                 };
-                _box = new Border { CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(Color.FromArgb(0x38, 0x90, 0x90, 0x90)), Margin = new Thickness(0, 0, 6, 0), Child = _password };
+                _box = new Plate { Radius = 12, Rest = 0.14, Follows = false, Margin = new Thickness(0, 0, 6, 0), Child = _password };
                 var action = CardButton(_action, Act);
-                action.Background = new SolidColorBrush(Color.FromArgb(0x2C, 0x90, 0x90, 0x90));
-                action.MouseLeave += (_, _) => action.Background = new SolidColorBrush(Color.FromArgb(0x2C, 0x90, 0x90, 0x90));
+                action.Rest = 0.12;
                 DockPanel.SetDock(action, Dock.Right);
                 _details.LastChildFill = true;
                 _details.Children.Add(action);

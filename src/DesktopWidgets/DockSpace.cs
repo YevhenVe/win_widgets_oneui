@@ -42,6 +42,8 @@ internal sealed class DockSpace : IDisposable
         });
         _settle.Tick += (_, _) =>
         {
+            if (CardWindow.Moving)
+                return; // comes again
             _settle.Stop();
             Apply();
         };

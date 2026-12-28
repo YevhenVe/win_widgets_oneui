@@ -237,11 +237,11 @@ public sealed partial class SettingsWindow
         var app = App.Instance;
         page.Children.Add(Header(Strings.Background));
         page.Children.Add(Card(
-            SliderRow("\uE7B3", Strings.BlurAmount, Strings.BlurHint, 0, 100, () => Settings.BlurAmount, app.SetBlurAmount),
-            SliderRow("\uE793", Strings.Tint, Strings.TintHint, -50, 50, () => Settings.Tint, app.SetTint)));
+            SliderRow("\uE7B3", Strings.BlurAmount, Strings.BlurHint, 0, 100, () => Settings.BlurAmount, v => app.SetLook(s => s.BlurAmount = v)),
+            SliderRow("\uE793", Strings.Tint, Strings.TintHint, -50, 50, () => Settings.Tint, v => app.SetLook(s => s.Tint = v))));
         page.Children.Add(Card(
-            SwitchRow("\uEB42", Strings.LiquidGlass, Strings.LiquidGlassHint, () => Settings.LiquidGlass, app.SetLiquidGlass),
-            SliderRow(null, Strings.Refraction, null, 0, 100, () => Settings.Refraction, app.SetRefraction, enabled: () => Settings.LiquidGlass)));
+            SwitchRow("\uEB42", Strings.LiquidGlass, Strings.LiquidGlassHint, () => Settings.LiquidGlass, v => app.SetLook(s => s.LiquidGlass = v)),
+            SliderRow(null, Strings.Refraction, null, 0, 100, () => Settings.Refraction, v => app.SetLook(s => s.Refraction = v), enabled: () => Settings.LiquidGlass)));
         page.Children.Add(Card(
             SliderRow("\uE916", Strings.GlassFps, Strings.GlassFpsHint, LiveBackdrop.MinFps, LiveBackdrop.MaxFps, () => Settings.GlassFps, v => app.SetTaskbar(s => s.GlassFps = v)),
             SwitchRow(null, Strings.GlassOnGpu, Strings.GlassOnGpuHint, () => Settings.GlassOnGpu, on => app.SetTaskbar(s => s.GlassOnGpu = on))));
@@ -250,15 +250,15 @@ public sealed partial class SettingsWindow
 
         page.Children.Add(Header(Strings.ShapeHeader));
         page.Children.Add(Card(
-            SliderRow("\uE71A", Strings.Roundness, Strings.RoundnessHint, 0, 100, () => Settings.Roundness, app.SetRoundness),
-            SwitchRow(null, Strings.SmoothCorners, Strings.SmoothCornersHint, () => Settings.SmoothCorners, app.SetSmoothCorners),
-            SwitchRow(null, Strings.WidgetShadow, null, () => Settings.WidgetShadow, app.SetWidgetShadow)));
+            SliderRow("\uE71A", Strings.Roundness, Strings.RoundnessHint, 0, 100, () => Settings.Roundness, v => app.SetLook(s => s.Roundness = v)),
+            SwitchRow(null, Strings.SmoothCorners, Strings.SmoothCornersHint, () => Settings.SmoothCorners, v => app.SetLook(s => s.SmoothCorners = v)),
+            SwitchRow(null, Strings.WidgetShadow, null, () => Settings.WidgetShadow, v => app.SetLook(s => s.WidgetShadow = v))));
 
         page.Children.Add(Header(Strings.TextColorHeader));
         page.Children.Add(Card(ChoiceRow("\uE8D2", Strings.TextColorHeader, Strings.TextColorHint, new[]
         {
             (TextColor.Auto, Strings.TextAuto), (TextColor.Dark, Strings.TextDark), (TextColor.White, Strings.TextWhite),
-        }, () => Settings.TextColor, app.SetTextColor)));
+        }, () => Settings.TextColor, v => app.SetLook(s => s.TextColor = v))));
     }
 
     private void WeatherPage(StackPanel page)
@@ -310,6 +310,12 @@ public sealed partial class SettingsWindow
         page.Children.Add(Card(
             SwitchRow("\uE740", Strings.DockCovered, Strings.DockCoveredHint, () => Settings.DockCovered, on => app.SetTaskbar(s => s.DockCovered = on)),
             SliderRow(null, Strings.DockDelay, null, TaskbarWindow.MinDelay, TaskbarWindow.MaxDelay, () => Settings.DockDelay, v => app.SetTaskbar(s => s.DockDelay = v), step: 100, enabled: () => Settings.DockCovered)));
+
+        page.Children.Add(Header(Strings.TaskbarStart));
+        page.Children.Add(Card(
+            SwitchRow("\uE782", Strings.StartOwn, Strings.StartOwnHint, () => Settings.Start.On, on => app.SetTaskbar(s => s.Start.On = on)),
+            SwitchRow(null, Strings.StartWinKey, Strings.StartWinKeyHint, () => Settings.Start.WinKey, on => app.SetTaskbar(s => s.Start.WinKey = on)),
+            SwitchRow("\uE8EA", Strings.StartPhone, Strings.StartPhoneHint, () => Settings.Start.Phone, on => app.SetTaskbar(s => s.Start.Phone = on))));
 
         UIElement ButtonRow(string glyph, string name, Func<bool> get, Action<AppSettings, bool> set) => SwitchRow(glyph, name, null, get, on => app.SetTaskbar(s => set(s, on)));
         page.Children.Add(Header(Strings.DockButtonsHeader));

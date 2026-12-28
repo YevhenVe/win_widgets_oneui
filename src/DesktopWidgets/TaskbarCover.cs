@@ -13,6 +13,7 @@ internal sealed partial class TaskbarWindow
     private const int LeaveDelay = 450; // ms the mouse may be elsewhere before it goes again
     private bool _menuOpen;
     private bool _pressed; // a mouse button was used at the dock's place: that was meant for the window there
+    private bool _held, _carries;
     private long _since;   // when the mouse came to the dock's place, or left the dock; 0: it hasn't
 
     /// <summary>Whether a maximized or snapped window is where the dock is. Replaced in tests, like the next one.</summary>
@@ -21,16 +22,21 @@ internal sealed partial class TaskbarWindow
     /// <summary>Whether a mouse button is down or was since the last call.</summary>
     internal static Func<bool> MousePressed = () => GetAsyncKeyState(1) != 0 | GetAsyncKeyState(2) != 0 | GetAsyncKeyState(4) != 0;
 
+    private bool WatchesMouse { get; set; }
+
     /// <summary>Whether the dock has to be out of the way of a window now.</summary>
     private bool MakesWay(Native.RECT dock)
     {
-        if (!SettingsStore.Current.DockCovered || !CoveredAt(dock))
+        WatchesMouse = SettingsStore.Current.DockCovered && CoveredAt(dock);
+        if (!WatchesMouse)
         {
             (_since, _pressed) = (0, false);
             return false;
         }
         var now = Environment.TickCount64;
         var pressed = MousePressed();
+        var held = pressed && _held; // since before the mouse came here: something is being dragged to the dock
+        _held = pressed;
         var here = Holds(ToEdge(dock), _shown ? (int)(12 * _screen!.Scale) : 0);
         if (_shown)
         {
@@ -46,12 +52,13 @@ internal sealed partial class TaskbarWindow
         }
         if (!here)
         {
-            (_since, _pressed) = (0, false);
+            (_since, _pressed, _carries) = (0, false, false);
             return true;
         }
-        _pressed |= pressed;
         if (_since == 0)
-            _since = now;
+            (_since, _carries) = (now, held);
+        _carries &= pressed;
+        _pressed |= pressed && !_carries;
         if (_pressed || now - _since < Math.Clamp(SettingsStore.Current.DockDelay, MinDelay, MaxDelay))
             return true;
         _since = 0;
@@ -60,7 +67,7 @@ internal sealed partial class TaskbarWindow
 
     /// <summary>Something of the dock's is open or being dragged.</summary>
     private bool InUse => _menuOpen || _dragged is not null || _trayDrag is not null || _preview is not null || _panel is not null ||
-        _startPanel is not null || _calendar is not null || _soundPanel is not null || _wifiPanel is not null || _batteryPanel is not null;
+        _startPanel is not null || _startMenu is not null || _dropping || _calendar is not null || _soundPanel is not null || _wifiPanel is not null || _batteryPanel is not null;
 
     /// <summary>The dock's place with the gap to its side of the screen, where the mouse ends up by itself.</summary>
     private Native.RECT ToEdge(Native.RECT dock)

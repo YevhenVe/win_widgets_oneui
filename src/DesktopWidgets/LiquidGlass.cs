@@ -59,6 +59,10 @@ internal sealed class LiquidGlass
             Crop(source.Pixels, source.Width, source.Height, rect, blur, source.Version);
     }
 
+    /// <summary>Takes over what another glass has blurred, for a second shape over the same picture.</summary>
+    public void Share(LiquidGlass other) =>
+        (_gpuSource, _gpuCrop, _crop, _cropRect, _cropVersion, _cropBlur) = (other._gpuSource, other._gpuCrop, other._crop, other._cropRect, other._cropVersion, other._cropBlur);
+
     /// <summary>
     /// Draws the glass for a rounded rectangle at <paramref name="rect"/> (physical screen pixels) with the given
     /// corner radius (a pill when null). Shows <paramref name="source"/>, or the full-resolution wallpaper.

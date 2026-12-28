@@ -32,6 +32,32 @@ internal sealed class TaskbarApp
             ? AppId.Equals(appId, StringComparison.OrdinalIgnoreCase)
             : Exe is not null && Exe.Equals(exe, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Opens files with the app, as dropping them on its icon does.</summary>
+    public void Open(string[] files)
+    {
+        // A folder's last backslash would otherwise swallow the quote after it.
+        var list = string.Join(" ", files.Select(f => $"\"{(f.EndsWith('\\') ? f + "\\" : f)}\""));
+        void Start(string file, string arguments) =>
+            Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(files[0]) ?? "" })?.Dispose();
+        try
+        {
+            if (IsExplorer)
+                files.Where(Directory.Exists).ToList().ForEach(f => Start("explorer.exe", $"\"{f}\""));
+            else if (Shortcut is not null && File.Exists(Shortcut))
+                Start(Shortcut, list); // follows what the shortcut has itself
+            else if (AppId?.Contains('!') == true && TaskbarApps.InstalledBase(AppId) is { } id)
+                TaskbarApps.OpenPackaged(id, files);
+            else if (Exe is not null)
+                Start(Exe, list);
+        }
+        catch (Exception)
+        {
+            // The app doesn't take such files, or is gone.
+        }
+    }
+
+    public bool IsExplorer => AppId == "Microsoft.Windows.Explorer";
+
     public void Launch()
     {
         try
@@ -343,6 +369,16 @@ internal static class TaskbarApps
 
     private static readonly Dictionary<string, (string Name, ImageSource? Icon)> Looks = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The program behind an app in Windows' own list, when it is one.</summary>
+    public static string? InstalledTarget(string appId)
+    {
+        var id = typeof(IPropertyStore).GUID;
+        return SHGetPropertyStoreFromParsingName("shell:AppsFolder\\" + appId, IntPtr.Zero, 0, ref id, out var store) == 0 ? ReadString(store, LinkTargetKey) : null;
+    }
+
+    /// <summary>The icon of an app in Windows' own list.</summary>
+    public static ImageSource? InstalledIcon(string appId) => ShellIcon("shell:AppsFolder\\" + appId);
+
     private static ImageSource? ShellIcon(string path)
     {
         var id = typeof(IShellItemImageFactory).GUID;
@@ -407,7 +443,39 @@ internal static class TaskbarApps
         return true;
     }
 
+    /// <summary>A Store app is no program to call with a file name; Windows hands it the files.</summary>
+    public static void OpenPackaged(string appId, string[] files)
+    {
+        var manager = (IApplicationActivationManager)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C"))!)!;
+        foreach (var file in files)
+        {
+            Guid item = new("43826D1E-E718-42EE-BC55-A1E261C37BFE"), array = new("B63EA76D-1F85-456F-A19C-48159EFA858B");
+            if (ItemPointer(file, IntPtr.Zero, ref item, out var one) != 0)
+                continue;
+            if (SHCreateShellItemArrayFromShellItem(one, ref array, out var list) == 0)
+            {
+                manager.ActivateForFile(appId, list, "open", out _);
+                Marshal.Release(list);
+            }
+            Marshal.Release(one);
+        }
+        Marshal.ReleaseComObject(manager);
+    }
+
     // Interop
+
+    [ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IApplicationActivationManager
+    {
+        void ActivateApplication();
+        [PreserveSig] int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string appId, IntPtr items, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint process);
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern int SHCreateShellItemArrayFromShellItem(IntPtr item, ref Guid iid, out IntPtr array);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHCreateItemFromParsingName")]
+    private static extern int ItemPointer(string path, IntPtr context, ref Guid iid, out IntPtr item);
 
     private const uint GW_OWNER = 4;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;

@@ -15,8 +15,8 @@ internal abstract partial class CardWindow
     private FrameworkElement? _part; // the one moving
     private Action<double>? _follow;
     private bool _unfolding;         // or folding
-    private double _unfoldFrom, _unfolded; // 0 closed .. 1 open
-    private long _unfoldStart;
+    private double _unfolded; // 0 closed .. 1 open
+    private readonly Motion _unfold;
     private Native.RECT _closedCard, _openCard; // in screen pixels
     private readonly Dictionary<UIElement, double> _closedAt = new(); // how far from its open place each neighbour is when closed, in pixels
 
@@ -30,7 +30,8 @@ internal abstract partial class CardWindow
             return;
         if (_part is not null)
         {
-            (_unfolding, _unfoldFrom, _unfoldStart) = (!_unfolding, _unfolded, 0);
+            _unfolding = !_unfolding;
+            SetOff(_unfolded);
             return;
         }
         var open = part.Visibility != Visibility.Visible;
@@ -45,7 +46,7 @@ internal abstract partial class CardWindow
             for (var i = 0; i < neighbours.Count; i++)
                 _closedAt[neighbours[i]] = before[i] - ScreenTop(neighbours[i]);
         }
-        if (!AnimationsOn)
+        if (!Motion.On)
         {
             if (!open)
                 SetOpen(part, false);
@@ -53,15 +54,15 @@ internal abstract partial class CardWindow
             RefreshBehind();
             return;
         }
-        (_part, _follow, _unfolding, _unfoldFrom, _unfoldStart) = (part, follow, open, open ? 0 : 1, 0);
+        (_part, _follow, _unfolding) = (part, follow, open);
         // One picture of what is behind for the whole way.
-        if (CaptureBehind(_openCard, CardReach) is { } behind)
+        if (CaptureBehind(_openCard, CardBand) is { } behind)
         {
             _behind = behind;
-            _liquid.Prepare(Inflate(_openCard, 0.06), Math.Max(CornerRadius, MinBand) * _dpi * _anchorScale, behind);
+            _glass.Prepare(Inflate(_openCard, 0.06), CardBand, behind);
         }
-        UnfoldFrame(_unfoldFrom);
-        CompositionTarget.Rendering += OnUnfoldFrame;
+        UnfoldFrame(open ? 0 : 1);
+        SetOff(_unfolded);
     }
 
     private double ScreenTop(UIElement element) => _windowY + element.TranslatePoint(default, _root).Y * _dpi;
@@ -75,25 +76,18 @@ internal abstract partial class CardWindow
         Place();
     }
 
-    private void OnUnfoldFrame(object? sender, EventArgs e)
-    {
-        var now = DateTime.UtcNow.Ticks;
-        if (_unfoldStart == 0)
-            _unfoldStart = now;
-        var k = Math.Min(1, (now - _unfoldStart) / (double)TimeSpan.TicksPerSecond / (_unfolding ? UnfoldSeconds : FoldSeconds));
-        var eased = 1 - Math.Pow(1 - k, 3);
-        UnfoldFrame(_unfoldFrom + ((_unfolding ? 1 : 0) - _unfoldFrom) * eased);
-        if (k < 1)
-            return;
-        var part = _part!;
-        StopUnfolding();
-        if (!_unfolding)
+    private void SetOff(double from) =>
+        _unfold.Go(from, _unfolding ? 1 : 0, _unfolding ? UnfoldSeconds : FoldSeconds, Motion.Settle, () =>
         {
-            SetOpen(part, false);
-            UnfoldLayers(0, 0);
-        }
-        UpdateLook();
-    }
+            var part = _part!;
+            StopUnfolding();
+            if (!_unfolding)
+            {
+                SetOpen(part, false);
+                UnfoldLayers(0, 0);
+            }
+            UpdateLook();
+        });
 
     /// <summary>One frame, drawn over the open layout: the glass as high as it is by now, everything moved to where it would be.</summary>
     private void UnfoldFrame(double share)
@@ -117,17 +111,13 @@ internal abstract partial class CardWindow
         double Away(double pixels) => pixels / unit * left;
     }
 
-    /// <summary>Makes the card's layers end that far from the top and bottom of its layout.</summary>
-    private void UnfoldLayers(double top, double bottom)
-    {
-        foreach (var layer in new FrameworkElement[] { _shadow, _frostLayer, _tint, _cardOutline })
-            layer.Margin = new Thickness(0, Math.Max(0, top), 0, Math.Max(0, bottom));
-    }
+    /// <summary>Makes the card's glass end that far from the top and bottom of its layout.</summary>
+    private void UnfoldLayers(double top, double bottom) => _glass.Margin = new Thickness(0, Math.Max(0, top), 0, Math.Max(0, bottom));
 
     /// <summary>Stops where it is.</summary>
     private void StopUnfolding()
     {
-        CompositionTarget.Rendering -= OnUnfoldFrame;
+        _unfold.Stop();
         if (_part is null)
             return;
         if (_unfolded is <= 0 or >= 1)

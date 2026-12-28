@@ -23,24 +23,12 @@ public abstract class WidgetWindow : Window
     public const double PillHeight = 112;
     public const double PillWidth = 260; // every widget has the same footprint
 
-    /// <summary>The smallest corner radius (Roundness 0 %), like a Windows 11 window.</summary>
-    public const double MinCornerRadius = 8;
-
-    /// <summary>The Roundness setting as 0..1.</summary>
-    public static double Roundness => Math.Clamp(SettingsStore.Current.Roundness, 0, 100) / 100.0;
-
     /// <summary>The pill's corner radius: from 8 at 0 % to a full pill (half the height) at 100 %.</summary>
-    public static double PillRadius => MinCornerRadius + (PillHeight / 2 - MinCornerRadius) * Roundness;
+    public static double PillRadius => Glass.Rounded(PillHeight / 2);
 
     /// <summary>The narrowest liquid glass band on a pill, whatever its corners.</summary>
     public const double PillMinBand = PillHeight * 0.35;
 
-    public void ApplyRoundness()
-    {
-        Corners.Shape(_frostLayer, PillRadius, PillWidth, PillHeight);
-        Corners.Shape(_pill, PillRadius, PillWidth, PillHeight);
-        Corners.Outline(_outline, PillRadius, PillWidth, PillHeight, 1, TintBorder());
-    }
     private const double ShadowMargin = 22; // transparent room around the pill for its drop shadow
     internal const double MinScale = 0.5;
     internal const double MaxScale = 3.0;
@@ -51,13 +39,7 @@ public abstract class WidgetWindow : Window
     public WidgetConfig Config { get; }
 
     private readonly ScaleTransform _scale = new(1, 1);
-    private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
-    private readonly Border _frostLayer = new();
-    // The thin border is its own layer: a mask for smooth corners would cut the pill's own border at the corners.
-    private readonly Border _outline = new() { IsHitTestVisible = false };
-    private readonly LiquidGlass _liquid = new();
-    private WriteableBitmap? _glass; // the last liquid glass bitmap, redrawn in place while the size stays the same
-    private ImageBrush? _glassBrush;
+    private readonly Glass _glass = new() { Width = PillWidth, Height = PillHeight };
     private readonly Border _pill = new();
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private IntPtr _hwnd;
@@ -85,8 +67,7 @@ public abstract class WidgetWindow : Window
 
         _pill.Height = PillHeight;
         _pill.Width = PillWidth;
-        ApplyRoundness();
-        _pill.BorderThickness = new Thickness(1); // keeps the layout; the visible line is _outline
+        _pill.BorderThickness = new Thickness(1); // keeps the layout; the visible line is the glass's
         _pill.BorderBrush = Brushes.Transparent;
         _pill.Padding = new Thickness(20, 0, 36, 0);
 
@@ -94,10 +75,10 @@ public abstract class WidgetWindow : Window
         Content = new Grid
         {
             LayoutTransform = _scale,
-            Children = { new Grid { Margin = new Thickness(ShadowMargin), Children = { _frostLayer, _pill, _outline } } },
+            Children = { new Grid { Margin = new Thickness(ShadowMargin), Children = { _glass } } },
         };
+        _glass.Children.Add(_pill);
         ApplyScale(config.Scale);
-        ApplyShadow();
 
         _saveTimer.Tick += (_, _) =>
         {
@@ -134,11 +115,11 @@ public abstract class WidgetWindow : Window
         };
         PreviewMouseWheel += OnMouseWheel;
         SizeChanged += (_, _) => UpdateBackdrop();
-        Backdrop.Changed += UpdateBackdrop;
+        Glass.Changed += UpdateBackdrop;
         Closed += (_, _) =>
         {
             IsGone = true;
-            Backdrop.Changed -= UpdateBackdrop;
+            Glass.Changed -= UpdateBackdrop;
         };
 
         ResetMenu();
@@ -229,11 +210,6 @@ public abstract class WidgetWindow : Window
     protected static Effect GlyphShadow() =>
         new DropShadowEffect { BlurRadius = 10, ShadowDepth = 1.5, Opacity = 0.18, Direction = 270 };
 
-    /// <summary>Soft shadow under the whole pill, toggled from the tray menu.</summary>
-    public void ApplyShadow() => _frostLayer.Effect = SettingsStore.Current.WidgetShadow
-        ? new DropShadowEffect { BlurRadius = 20, ShadowDepth = 4, Opacity = 0.28, Direction = 270 }
-        : null;
-
     /// <summary>Left click that did not turn into a drag.</summary>
     protected virtual void OnClick() { }
 
@@ -263,66 +239,19 @@ public abstract class WidgetWindow : Window
             return;
         BackdropUpdates++;
 
-        var luminance = 0.25;
-        Brush background = ClickableClear;
-        if (Backdrop.Image is { } image && PillScreenRect() is { } rect)
-        {
-            var area = Backdrop.Map(rect);
-            luminance = Backdrop.Luminance(area);
-            var settings = SettingsStore.Current;
-            var pixelsPerUnit = (rect.Bottom - rect.Top) / PillHeight; // includes the widget's scale
-            if (settings.LiquidGlass &&
-                _liquid.Render(rect, settings.Refraction / 100.0, PillRadius * pixelsPerUnit, minBand: PillMinBand * pixelsPerUnit, smooth: Corners.Smooth) is { } glass)
-            {
-                if (_glass != glass)
-                    (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });
-                background = _glassBrush!;
-            }
-            else if (settings.BlurAmount > 0)
-            {
-                _frost.ImageSource = image;
-                _frost.Viewbox = area;
-                background = _frost;
-            }
-        }
-        _frostLayer.Background = background;
-
-        _pill.Background = TintBrush();
-        Corners.Outline(_outline, PillRadius, PillWidth, PillHeight, 1, TintBorder());
-
-        // Text inherits Window.Foreground, so every widget uses the same colour.
-        Foreground = UsesDarkText(luminance) ? DarkText : LightText;
+        if (PillScreenRect() is not { } rect)
+            return;
+        _glass.Paint(rect, PillRadius, PillMinBand);
+        Foreground = _glass.Text; // every widget uses the same colour
     }
-
-    /// <summary>Whether text on a backdrop of this luminance is dark: the manual setting, or what is readable once tinted.</summary>
-    internal static bool UsesDarkText(double luminance) => SettingsStore.Current.TextColor switch
-    {
-        TextColor.Dark => true,
-        TextColor.White => false,
-        _ => luminance + (TintLuminance - luminance) * Math.Abs(Tint) / 100.0 > 0.5,
-    };
-
-    private static int Tint => Math.Clamp(SettingsStore.Current.Tint, -50, 50);
-    private static double TintLuminance => Tint < 0 ? 0.11 : 1.0;
-
-    /// <summary>The translucent layer over the frost: near-black or white, by the tint slider.</summary>
-    internal static Brush TintBrush()
-    {
-        var alpha = (byte)Math.Round(Math.Abs(Tint) * 2.55);
-        return Frozen(Tint < 0 ? Color.FromArgb(alpha, 0x1C, 0x1C, 0x1F) : Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF));
-    }
-
-    /// <summary>The thin white border, fainter towards black so it doesn't glow against the dark tint.</summary>
-    internal static Brush TintBorder() =>
-        Frozen(Color.FromArgb((byte)(Tint < 0 ? 0x40 + (0x1F - 0x40) * -Tint / 50 : 0x40), 0xFF, 0xFF, 0xFF));
 
     /// <summary>The pill's bounds in physical screen pixels (the window itself is larger because of the shadow room).</summary>
     internal Native.RECT? PillScreenRect()
     {
-        if (_frostLayer.ActualWidth <= 0 || PresentationSource.FromVisual(_frostLayer) is null)
+        if (_glass.ActualWidth <= 0 || PresentationSource.FromVisual(_glass) is null)
             return null;
-        var topLeft = _frostLayer.PointToScreen(new Point(0, 0));
-        var bottomRight = _frostLayer.PointToScreen(new Point(_frostLayer.ActualWidth, _frostLayer.ActualHeight));
+        var topLeft = _glass.PointToScreen(new Point(0, 0));
+        var bottomRight = _glass.PointToScreen(new Point(_glass.ActualWidth, _glass.ActualHeight));
         return new Native.RECT
         {
             Left = (int)Math.Round(topLeft.X),
@@ -330,18 +259,6 @@ public abstract class WidgetWindow : Window
             Right = (int)Math.Round(bottomRight.X),
             Bottom = (int)Math.Round(bottomRight.Y),
         };
-    }
-
-    // Invisible, but Windows passes clicks through pixels with zero alpha.
-    private static readonly Brush ClickableClear = Frozen(Color.FromArgb(0x01, 0x00, 0x00, 0x00));
-    internal static readonly Brush DarkText = Frozen(Color.FromRgb(0x10, 0x10, 0x14));
-    internal static readonly Brush LightText = Frozen(Colors.White);
-
-    private static Brush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     public void ApplyScale(double scale)

@@ -22,13 +22,13 @@ internal static class IconPlate
 {
     private static readonly Dictionary<ImageSource, Color> FromIcon = new();
 
-    private const double Exponent = 4; // 2 is a circle, more is squarer
+    private const double Exponent = 4, Squarest = 14; // at Roundness 100 % and 0 %; 2 is a circle, more is squarer
 
     /// <summary>
     /// A whole superellipse. Rounding only the corners, as the pills do, looks like a plain rounded square at this
     /// size; here the sides bend too, like on an iOS icon.
     /// </summary>
-    public static Geometry Shape(double size) => Superellipse(size, Exponent);
+    public static Geometry Shape(double size) => Superellipse(size, 1 / (1 / Squarest + (1 / Exponent - 1 / Squarest) * Glass.Roundness));
 
     private static Geometry Superellipse(double size, double exponent)
     {

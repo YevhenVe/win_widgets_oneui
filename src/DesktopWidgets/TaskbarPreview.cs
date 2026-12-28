@@ -206,7 +206,7 @@ internal sealed partial class TaskbarWindow
     }
 
     /// <summary>One window: its icon, title and a button to close it, above the picture.</summary>
-    private sealed class PreviewItem : Border
+    private sealed class PreviewItem : Plate
     {
         private const double PictureWidth = 208, PictureHeight = 124, Inset = 8, Head = 28;
         public const double FullWidth = PictureWidth + 2 * Inset, FullHeight = PictureHeight + Head + 2 * Inset;
@@ -226,33 +226,23 @@ internal sealed partial class TaskbarWindow
             Window = window;
             (Width, Height) = (FullWidth, FullHeight);
             Padding = new Thickness(Inset);
-            CornerRadius = new CornerRadius(12);
-            Background = Brushes.Transparent;
             RenderOptions.SetBitmapScalingMode(_icon, BitmapScalingMode.HighQuality);
             RenderOptions.SetBitmapScalingMode(_bigIcon, BitmapScalingMode.HighQuality);
-            var cross = new Border
+            var cross = new Plate
             {
                 Width = 24,
                 Height = 24,
-                CornerRadius = new CornerRadius(7),
-                Background = Brushes.Transparent,
+                Radius = 8,
+                HotFill = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C)),
+                Click = () => TaskbarApps.Close(window),
                 ToolTip = Strings.TaskbarClose,
                 Child = new TextBlock { Text = "\uE8BB", FontFamily = Glyphs, FontSize = 9, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-            };
-            cross.MouseEnter += (_, _) => cross.Background = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C));
-            cross.MouseLeave += (_, _) => cross.Background = Brushes.Transparent;
-            cross.MouseLeftButtonUp += (_, e) =>
-            {
-                e.Handled = true;
-                TaskbarApps.Close(window);
             };
             var head = new DockPanel { Height = Head - 4, Margin = new Thickness(0, 0, 0, 4), Children = { cross, _icon, _title } };
             DockPanel.SetDock(cross, Dock.Right);
             DockPanel.SetDock(head, Dock.Top);
             Child = new DockPanel { Children = { head, new Grid { Children = { _picture, _bigIcon } } } };
-            MouseEnter += (_, _) => Background = new SolidColorBrush(Color.FromArgb(0x38, 0x90, 0x90, 0x90));
-            MouseLeave += (_, _) => Background = Brushes.Transparent;
-            MouseLeftButtonUp += (_, _) =>
+            Click = () =>
             {
                 owner.ClosePreview();
                 TaskbarApps.Activate(window);

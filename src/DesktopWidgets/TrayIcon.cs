@@ -65,12 +65,9 @@ public sealed class TrayIcon : IDisposable
     {
         // A closed menu misses theme colour changes (it is outside any visual tree), so start fresh.
         _menu.IsOpen = false;
-        _menu = new ContextMenu { Placement = PlacementMode.MousePoint };
+        _menu = Menus.New(_ => { });
         BuildMenu();
-        _menu.IsOpen = true;
-        // Without foreground the menu would not close when clicking elsewhere.
-        if (PresentationSource.FromVisual(_menu) is HwndSource popup)
-            SetForegroundWindow(popup.Handle);
+        Menus.Open(_menu);
     }
 
     private void BuildMenu()
@@ -127,12 +124,7 @@ public sealed class TrayIcon : IDisposable
         };
     }
 
-    private void Item(string header, Action action, bool? isChecked = null)
-    {
-        var item = new MenuItem { Header = header, IsCheckable = isChecked.HasValue, IsChecked = isChecked == true };
-        item.Click += (_, _) => action();
-        _menu.Items.Add(item);
-    }
+    private void Item(string text, Action action, bool isChecked = false) => Menus.Item(_menu, text, action, isChecked);
 
     private void Add()
     {

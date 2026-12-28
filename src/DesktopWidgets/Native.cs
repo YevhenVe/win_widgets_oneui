@@ -365,6 +365,7 @@ internal static class Native
         lock (CaptureGate) // or one capture would show the window again in the middle of another
         {
             var excluded = hidden != IntPtr.Zero && SetWindowDisplayAffinity(hidden, 0x11); // WDA_EXCLUDEFROMCAPTURE
+            var popups = Array.FindAll(Popups, popup => SetWindowDisplayAffinity(popup, 0x11));
             try
             {
                 return CaptureScreen(r, into);
@@ -373,10 +374,37 @@ internal static class Native
             {
                 if (excluded)
                     SetWindowDisplayAffinity(hidden, 0); // WDA_NONE
+                foreach (var popup in popups)
+                    SetWindowDisplayAffinity(popup, 0);
             }
         }
     }
 
+    /// <summary>Where the mouse is, in screen pixels.</summary>
+    public static (int X, int Y) Cursor() => GetCursorPos(out var at) ? ((int)at.X, (int)at.Y) : (0, 0);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorPoint
+    {
+        public int X, Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out CursorPoint point);
+
+    /// <summary>Our menus and tooltips: they lie over the glass, not behind it. Called on their thread before a capture.</summary>
+    public static void FindPopups()
+    {
+        var found = new List<IntPtr>();
+        foreach (var source in System.Windows.PresentationSource.CurrentSources)
+        {
+            if (source is System.Windows.Interop.HwndSource { IsDisposed: false, RootVisual: { } root } window && root.GetType().Name == "PopupRoot")
+                found.Add(window.Handle);
+        }
+        Popups = found.ToArray();
+    }
+
+    private static volatile IntPtr[] Popups = Array.Empty<IntPtr>();
     private static readonly object CaptureGate = new();
     private const int SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
 

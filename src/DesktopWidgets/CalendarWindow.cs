@@ -123,12 +123,12 @@ internal sealed class CalendarWindow : CardWindow
 
     private Border NavButton(string chevron, int months, HorizontalAlignment side)
     {
-        var button = new Border
+        var button = new Plate
         {
             Width = 36,
             Height = 36,
-            CornerRadius = new CornerRadius(18),
-            Background = Brushes.Transparent,
+            Radius = 18,
+            Click = () => ShowMonth(months),
             HorizontalAlignment = side,
             Cursor = Cursors.Hand,
             Child = new Path
@@ -143,9 +143,6 @@ internal sealed class CalendarWindow : CardWindow
             },
         };
         ((Path)button.Child).SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding(nameof(Foreground)) { Source = this });
-        button.MouseEnter += (_, _) => button.Background = new SolidColorBrush(Color.FromArgb(0x26, TextColor.R, TextColor.G, TextColor.B));
-        button.MouseLeave += (_, _) => button.Background = Brushes.Transparent;
-        button.MouseLeftButtonUp += (_, _) => ShowMonth(months);
         return button;
     }
 
@@ -200,7 +197,7 @@ internal sealed class CalendarWindow : CardWindow
 
         // Today: a filled circle in the text colour, with the number knocked out.
         text.FontWeight = FontWeights.SemiBold;
-        text.Foreground = TextColor.R < 128 ? WidgetWindow.LightText : WidgetWindow.DarkText;
+        text.Foreground = TextColor.R < 128 ? Glass.LightText : Glass.DarkText;
         return new Grid
         {
             Children =

@@ -116,7 +116,7 @@ internal sealed partial class TaskbarWindow
         RenderOptions.SetBitmapScalingMode(image, pixels == bitmap.PixelWidth ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
     }
 
-    private sealed class TrayButton : Border
+    private sealed class TrayButton : Plate
     {
         private readonly Image _image;
 
@@ -126,21 +126,18 @@ internal sealed partial class TaskbarWindow
         {
             Item = item;
             (Width, Height) = (cell, Math.Max(cell, 34));
-            CornerRadius = new CornerRadius(9);
-            Background = Brushes.Transparent;
+            Radius = 10;
             Child = _image = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            MouseEnter += (_, _) => Background = new SolidColorBrush(Color.FromArgb(0x2C, 0x90, 0x90, 0x90));
-            MouseLeave += (_, _) => Background = Brushes.Transparent;
             MouseRightButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                Click(TrayArea.Click.Right);
+                Send(TrayArea.Click.Right);
             };
-            Dragging.Attach(this, root, count => Click(count == 2 ? TrayArea.Click.Double : TrayArea.Click.Left),
+            Dragging.Attach(this, root, count => Send(count == 2 ? TrayArea.Click.Double : TrayArea.Click.Left),
                 () => owner.StartTrayDrag(this), owner.MoveTrayDrag, owner.EndTrayDrag);
         }
 
-        private void Click(TrayArea.Click click)
+        private void Send(TrayArea.Click click)
         {
             if (!Item.IsSystem)
                 TrayArea.Send(Item, click);

@@ -52,6 +52,8 @@ Turn it on in the settings under **Taskbar**. The Windows taskbar is hidden whil
 
 - Drag app icons to reorder them; drag a running app to the left of the line to pin it. Drag notification icons between the dock and the panel above the arrow.
 - Rest the mouse on an app to see its windows as small live pictures; click one to switch to it.
+- Start opens a menu of its own: type to search, drag apps to reorder them or onto the dock, click your picture for the account settings, or right-click it to choose another. With Phone Link connected, the phone is beside it. The Windows key opens it too; the settings can give the key, or the button as well, back to Windows' own Start.
+- Drop files on an app's icon to open them in it.
 - Right-click Start for the tools Windows has there: Device Manager, Terminal, Shut down and so on.
 - **Maximized windows cover it** (right-click the dock, or the settings) gives them the whole screen. The dock slides away while a maximized or snapped window is at its place; rest the mouse there to bring it back.
 - The hidden Windows taskbar moves to the dock's side, so Start opens there. This needs a version of Windows with **Settings > Personalization > Taskbar > Taskbar location**; on others Start stays at the bottom. Your own choice comes back when the dock is turned off.
@@ -128,7 +130,9 @@ Don't add `EnableCompressionInSingleFile`: the compressed assemblies get unpacke
 | `TrayIcon.cs` | Notification-area icon and menu |
 | `SettingsWindow.cs`, `SettingsPages.cs`, `SettingsControls.xaml` | Settings window |
 | `CardWindow.cs`, `CalendarWindow.cs` | Card that grows out of what was clicked; the calendar |
-| `TaskbarHost.cs`, `TaskbarWindow.cs`, `TaskbarTray.cs`, `TaskbarApps.cs`, `TaskbarPreview.cs`, `TaskbarStart.cs`, `TaskbarCover.cs` | Own taskbar: its process, the dock, notification icons, apps, window previews, the menu on Start, making way for maximized windows |
+| `TaskbarHost.cs`, `TaskbarWindow.cs`, `TaskbarTray.cs`, `TaskbarApps.cs`, `TaskbarPreview.cs`, `TaskbarStart.cs`, `TaskbarCover.cs`, `TaskbarDrop.cs` | Own taskbar: its process, the dock, notification icons, apps, window previews, the menu on Start, making way for maximized windows, dropped files |
+| `Glass.cs`, `GlassPopup.cs`, `GlassFrame.cs`, `Plate.cs`, `Motion.cs`, `Menus.cs` | The shared parts: the glass everything is made of, the same for menus and tooltips and for picture frames, the plate under the mouse, all animation, menus |
+| `StartMenu.cs`, `StartApps.cs`, `PhoneCard.cs`, `Avatar.cs` | The dock's Start menu: its cards, the installed apps, the phone from Phone Link, the user's picture |
 | `TaskbarSound.cs`, `TaskbarWifi.cs`, `TaskbarBattery.cs` with `DockSound.cs`, `DockWifi.cs`, `DockBattery.cs` | Its sound, Wi-Fi and battery panels, and what they read from Windows |
 | `LiquidGlass.cs`, `GpuGlass.cs`, `LiveBackdrop.cs` | The glass, the same on the graphics card, and following what is behind it |
 | `WorldClock.cs` | Time in other cities |
