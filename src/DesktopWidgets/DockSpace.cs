@@ -7,7 +7,7 @@ using System.Windows.Threading;
 namespace DesktopWidgets;
 
 /// <summary>
-/// Keeps the space under the dock free, so maximized and snapped windows end above it and follow its size. The dock
+/// Keeps the space under the dock free, so maximized and snapped windows end beside it and follow its size. The dock
 /// registers as an app bar, the way Windows offers for this. App bars only add to the Windows taskbar's own space,
 /// so that one is set to hide by itself meanwhile and takes none. Windows remembers that switch over a restart; a
 /// file notes that it is ours to undo, also when both processes were killed.
@@ -19,15 +19,16 @@ internal sealed class DockSpace : IDisposable
 
     private readonly HwndSource _window;
     private readonly DispatcherTimer _settle = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    private readonly Func<int?> _top; // where windows have to end, in screen pixels; null: no space is kept
+    private readonly Func<(DockEdge Edge, int End)?> _end; // where windows have to end, in screen pixels: at the edge of the screen itself they get all of it; null: Windows' own taskbar decides
+    private DockEdge _edge; // the side registered
     private readonly int _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private bool _registered;
     private int _thickness = -1; // of the strip set last; -1: none yet
     private int _tries;
 
-    public DockSpace(Func<int?> top)
+    public DockSpace(Func<(DockEdge Edge, int End)?> end)
     {
-        _top = top;
+        _end = end;
         _window = new HwndSource(new HwndSourceParameters("PillsWidgetsDockSpace") { Width = 0, Height = 0, WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x08000080 });
         _window.AddHook((IntPtr _, int msg, IntPtr wParam, IntPtr _, ref bool _) =>
         {
@@ -69,35 +70,64 @@ internal sealed class DockSpace : IDisposable
 
     private void Apply()
     {
-        if (_top() is not { } top)
+        if (_end() is not var (edge, end))
         {
             Remove();
             RestoreTaskbar();
             return;
         }
         HideTaskbarByItself();
+        if (Beyond(edge, Native.PrimaryMonitor(), end) <= 0)
+        {
+            Remove(); // windows get all of the screen: without the switch above, the Windows taskbar would keep its space
+            return;
+        }
+        if (_registered && _edge != edge)
+            Remove(); // starts over on the other side
         var data = Data();
         if (!_registered)
         {
             data.Message = CallbackMessage;
             SHAppBarMessage(ABM_NEW, ref data);
-            (_registered, _thickness) = (true, -1);
+            (_registered, _thickness, _edge) = (true, -1, edge);
         }
-        // Other app bars take space too, above or below ours, and Explorer lets go of its taskbar's a moment late.
+        // Other app bars take space too, on either side of ours, and Explorer lets go of its taskbar's a moment late.
         // So go by where windows really end, and correct the strip until that is right.
-        var error = Native.WorkArea().Bottom - top;
+        var error = Beyond(edge, Native.WorkArea(), end);
         if (_thickness >= 0 && error == 0 || ++_tries > 10)
             return;
         Settle(400);
         if (_thickness == 0 && error < 0)
             return; // others take more than that by themselves, so far
         var screen = Native.PrimaryMonitor();
-        data.Edge = ABE_BOTTOM;
-        data.Rect = new Native.RECT { Left = screen.Left, Top = top, Right = screen.Right, Bottom = screen.Bottom };
-        Position(ABM_QUERYPOS, ref data);
-        _thickness = Math.Clamp(_thickness < 0 ? data.Rect.Bottom - top : _thickness + error, 0, screen.Bottom - top);
-        data.Rect.Top = data.Rect.Bottom - _thickness;
+        data.Edge = edge switch { DockEdge.Left => 0, DockEdge.Top => 1, DockEdge.Right => 2, _ => 3 }; // ABE_LEFT and so on
+        data.Rect = Strip(edge, screen, Beyond(edge, screen, end));
+        Position(ABM_QUERYPOS, ref data); // moved clear of other app bars there
+        _thickness = Math.Clamp(_thickness < 0 ? Beyond(edge, data.Rect, end) : _thickness + error, 0, Beyond(edge, screen, end));
+        data.Rect = Strip(edge, data.Rect, _thickness);
         Position(ABM_SETPOS, ref data);
+    }
+
+    /// <summary>How far the rectangle reaches past <paramref name="end"/> towards that side of the screen.</summary>
+    private static int Beyond(DockEdge edge, Native.RECT r, int end) => edge switch
+    {
+        DockEdge.Left => end - r.Left,
+        DockEdge.Top => end - r.Top,
+        DockEdge.Right => r.Right - end,
+        _ => r.Bottom - end,
+    };
+
+    /// <summary>The outer part of the rectangle, that thick.</summary>
+    private static Native.RECT Strip(DockEdge edge, Native.RECT r, int thickness)
+    {
+        switch (edge)
+        {
+            case DockEdge.Left: r.Right = r.Left + thickness; break;
+            case DockEdge.Top: r.Bottom = r.Top + thickness; break;
+            case DockEdge.Right: r.Left = r.Right - thickness; break;
+            default: r.Top = r.Bottom - thickness; break;
+        }
+        return r;
     }
 
     /// <summary>
@@ -199,7 +229,7 @@ internal sealed class DockSpace : IDisposable
     }
 
     private const int ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3, ABM_GETSTATE = 4, ABM_SETSTATE = 10;
-    private const int ABN_POSCHANGED = 1, ABS_AUTOHIDE = 1, ABE_BOTTOM = 3;
+    private const int ABN_POSCHANGED = 1, ABS_AUTOHIDE = 1;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct AppBarData

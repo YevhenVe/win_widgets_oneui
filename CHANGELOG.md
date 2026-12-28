@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### New
+- Own taskbar: window previews. Rest the mouse on an app's icon to see its windows as small live pictures; click one to switch to it, or close it with the cross. A click on an app with several windows shows them at once. Can be turned off.
+- Own taskbar: it can lie along the bottom, top, left or right side of the screen, and at the start, middle or end of that side. Set it in the settings, or the side with a right click on the dock. Panels, icons and the room kept for maximized windows follow.
+- Own taskbar: maximized windows can cover it. They then get the whole screen, the dock slides away, and it comes back when the mouse rests at its place for a moment. Switch it on with a right click on the dock or in the settings, where the delay can be set too.
+- Own taskbar: Start, search and Windows' own panels open on the dock's side, on versions of Windows that can move their taskbar (2026 on). The hidden Windows taskbar moves along and goes back when the dock is turned off.
+- Own taskbar: a right click on Start opens the tools Windows has in the menu of its own Start button, in a glass panel.
+
 ## 1.4.3 — 2026-12-27
 
 ### Fixed

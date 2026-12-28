@@ -14,7 +14,7 @@ namespace DesktopWidgets;
 /// A card styled like the widgets that grows out of what was clicked and folds back into it: the calendar from a
 /// clock, the hidden icons from the dock's arrow. Created on click and closed on focus loss.
 /// </summary>
-internal abstract class CardWindow : Window
+internal abstract partial class CardWindow : Window
 {
     private const double ShadowMargin = 22; // transparent room around the card for its drop shadow
     private const double Gap = 10;          // between the clock and the card
@@ -85,6 +85,9 @@ internal abstract class CardWindow : Window
     private double _dpi = 1;
     private Native.RECT _pillPx;
 
+    /// <summary>The side of the screen the dock lies along, in its process: beside an upright one, cards open next to it.</summary>
+    internal static DockEdge DockSide { get; set; }
+
     protected CardWindow(Window anchor, Func<Native.RECT?> anchorRect, double scale)
     {
         (_anchor, _anchorRect, _anchorScale) = (anchor, anchorRect, scale);
@@ -136,7 +139,7 @@ internal abstract class CardWindow : Window
 
         GpuGlass.Warm();
         _backdrop = new LiveBackdrop(
-            () => _animating || !_placed || _frostLayer.ActualHeight <= 0 ? null : (CaptureArea(CardOnScreen(), CardReach), new WindowInteropHelper(this).Handle),
+            () => _animating || _part is not null || !_placed || _frostLayer.ActualHeight <= 0 ? null : (CaptureArea(CardOnScreen(), CardReach), new WindowInteropHelper(this).Handle),
             behind =>
             {
                 _behind = behind;
@@ -146,6 +149,7 @@ internal abstract class CardWindow : Window
         Closed += (_, _) =>
         {
             CompositionTarget.Rendering -= OnFrame;
+            StopUnfolding();
             _backdrop.Stop();
             Backdrop.Changed -= UpdateLook;
         };
@@ -170,6 +174,9 @@ internal abstract class CardWindow : Window
     {
     }
 
+    /// <summary>Whether it grows out of what was clicked; else it is just there.</summary>
+    protected virtual bool Grows => true;
+
     private void CloseOnce() => Dismiss();
 
     /// <summary>Closes the card, folding it back into where it came from first when animations are on.</summary>
@@ -177,12 +184,13 @@ internal abstract class CardWindow : Window
     {
         if (_closing || _dismissing)
             return;
-        if (!AnimationsOn || !_placed || _anchorRect() is null)
+        if (!AnimationsOn || !Grows || !_placed || _anchorRect() is null)
         {
             Close();
             return;
         }
         _dismissing = true;
+        StopUnfolding();
         _backdrop.Stop();
         if (!_animating)
             SetShapes();
@@ -211,7 +219,7 @@ internal abstract class CardWindow : Window
             return;
         }
         var card = SetShapes();
-        if (!AnimationsOn)
+        if (!AnimationsOn || !Grows)
         {
             _behind = CaptureBehind(card, CardReach);
             UpdateLook();
@@ -421,7 +429,7 @@ internal abstract class CardWindow : Window
     /// <summary>Keeps the card where it belongs when its content changes size.</summary>
     protected void Reposition()
     {
-        if (!_placed || !_opened || _animating || _closing || _dismissing)
+        if (!_placed || !_opened || _animating || _part is not null || _closing || _dismissing)
             return;
         var before = CardOnScreen();
         Place();
@@ -429,7 +437,7 @@ internal abstract class CardWindow : Window
             RefreshBehind();
     }
 
-    private Native.RECT CardOnScreen() =>
+    protected Native.RECT CardOnScreen() =>
         ToScreen(_frostLayer.TransformToAncestor(_root).TransformBounds(new Rect(0, 0, _frostLayer.ActualWidth, _frostLayer.ActualHeight)));
 
     /// <summary>Makes a card taller than the screen smaller: many cities next to a clock scaled up, or a low screen.</summary>
@@ -437,7 +445,7 @@ internal abstract class CardWindow : Window
     {
         var work = Native.WorkAreaOf(new WindowInteropHelper(_anchor).Handle);
         var room = (work.Bottom - work.Top) / VisualTreeHelper.GetDpi(_anchor).DpiScaleX;
-        var height = _scaled.DesiredSize.Height - ShadowMargin * 2 * _anchorScale; // the shadow may hang over the edge
+        var height = _scaled.DesiredSize.Height + (Spare - ShadowMargin * 2) * _anchorScale; // the shadow may hang over the edge
         if (height <= room || room <= 0)
             return;
         _anchorScale *= room / height;
@@ -458,25 +466,37 @@ internal abstract class CardWindow : Window
         var gap = (int)Math.Round(Gap * _anchorScale * dpi);
         var work = Native.WorkAreaOf(new WindowInteropHelper(_anchor).Handle);
 
-        var x = Math.Max(work.Left - margin, Math.Min((pill.Left + pill.Right - width) / 2, work.Right + margin - width));
-        var y = pill.Bottom + gap - margin;
-        if (y + height - margin > work.Bottom)
-            y = pill.Top - gap + margin - height;
-        if (y < work.Top - margin)
+        (int X, int Y) Spot(int height)
         {
-            // Too tall for either: beside the clock where that is possible, rather than over it.
-            y = Math.Max(work.Top - margin, Math.Min((pill.Top + pill.Bottom - height) / 2, work.Bottom + margin - height));
-            int right = pill.Right + gap - margin, left = pill.Left - gap + margin - width;
-            if (right + width - margin <= work.Right)
-                x = right;
-            else if (left + margin >= work.Left)
-                x = left;
+            var x = Math.Max(work.Left - margin, Math.Min((pill.Left + pill.Right - width) / 2, work.Right + margin - width));
+            var y = pill.Bottom + gap - margin;
+            if (y + height - margin > work.Bottom)
+                y = pill.Top - gap + margin - height;
+            if (y < work.Top - margin)
+            {
+                // Too tall for either: beside the clock where that is possible, rather than over it.
+                y = Math.Max(work.Top - margin, Math.Min((pill.Top + pill.Bottom - height) / 2, work.Bottom + margin - height));
+                int right = pill.Right + gap - margin, left = pill.Left - gap + margin - width;
+                if (right + width - margin <= work.Right)
+                    x = right;
+                else if (left + margin >= work.Left)
+                    x = left;
+            }
+            if (DockSide is DockEdge.Left or DockEdge.Right)
+            {
+                x = DockSide == DockEdge.Left ? pill.Right + gap - margin : pill.Left - gap + margin - width;
+                y = Math.Max(work.Top - margin, Math.Min((pill.Top + pill.Bottom - height) / 2, work.Bottom + margin - height));
+            }
+            return (x, y);
         }
 
-        // The window also covers the clock, so the opening can start from it; that part stays transparent,
-        // and clicks go through it to the clock.
-        int extendLeft = Math.Max(0, x - pill.Left), extendTop = Math.Max(0, y - pill.Top);
-        int extendRight = Math.Max(0, pill.Right - (x + width)), extendBottom = Math.Max(0, pill.Bottom - (y + height));
+        var (x, y) = Spot(height);
+        // The window also covers the clock, so the opening can start from it, and the place the card may unfold into,
+        // so it needn't change then. Those parts stay transparent, and clicks go through them.
+        var tall = height + (int)Math.Ceiling(Spare * _anchorScale * dpi);
+        var (tallX, tallY) = Spot(tall);
+        int extendLeft = Math.Max(0, x - Math.Min(pill.Left, tallX)), extendTop = Math.Max(0, y - Math.Min(pill.Top, tallY));
+        int extendRight = Math.Max(0, Math.Max(pill.Right, tallX + width) - (x + width)), extendBottom = Math.Max(0, Math.Max(pill.Bottom, tallY + tall) - (y + height));
         _scaled.Margin = new Thickness(extendLeft / dpi, extendTop / dpi, extendRight / dpi, extendBottom / dpi);
         x -= extendLeft;
         y -= extendTop;
@@ -504,7 +524,7 @@ internal abstract class CardWindow : Window
         {
             var settings = SettingsStore.Current;
             var refraction = settings.LiquidGlass ? settings.Refraction / 100.0 : 0;
-            if (_liquid.Render(glassRect, refraction, CornerRadius * pixelsPerUnit, behind, minBand: MinBand * pixelsPerUnit, smooth: Corners.Smooth) is { } glass)
+            if (_liquid.Render(glassRect, refraction, CornerRadius * pixelsPerUnit, behind, step: _part is null ? 1 : 2, minBand: MinBand * pixelsPerUnit, smooth: Corners.Smooth) is { } glass)
             {
                 if (_glass != glass)
                     (_glass, _glassBrush) = (glass, new ImageBrush(glass) { Stretch = Stretch.Fill });

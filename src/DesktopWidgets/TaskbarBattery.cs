@@ -12,15 +12,16 @@ internal sealed partial class TaskbarWindow
     private const int LowBattery = 20;
     private readonly TextBlock _batteryGlyph = new() { FontFamily = Glyphs, FontSize = 20, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _batteryPercent = new() { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 0, 1) };
+    private readonly StackPanel _batteryRow = new();
     private DockBattery? _power;
     private DockBattery.Status? _charge;
     private BatteryPanel? _batteryPanel;
 
     private Border BatteryButton()
     {
-        var content = Row(_batteryGlyph, _batteryPercent);
-        content.Margin = new Thickness(8, 0, 8, 0);
-        return Button(content, null, ToggleBatteryPanel);
+        _batteryRow.Children.Add(_batteryGlyph);
+        _batteryRow.Children.Add(_batteryPercent);
+        return Button(_batteryRow, null, ToggleBatteryPanel);
     }
 
     private void StartBattery() => _power = new DockBattery(status => Dispatcher.InvokeAsync(() => ShowBattery(status)));

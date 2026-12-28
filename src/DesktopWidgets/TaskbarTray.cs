@@ -193,13 +193,22 @@ internal sealed partial class TaskbarWindow
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         (_ghost.Left, _ghost.Top) = (mouse.X / dpi - 14, mouse.Y / dpi - 14);
         var index = -1;
-        if (mouse.Y >= dock.Top - 6 && mouse.X >= dock.Left && mouse.X <= dock.Right)
-            index = _tray.Children.OfType<TrayButton>().Count(v => v.Item.Key != drag.Key && ScreenRect(v) is { } r && mouse.X > (r.Left + r.Right) / 2);
+        if (OverDock(dock, mouse.X, mouse.Y))
+            index = _tray.Children.OfType<TrayButton>().Count(v => v.Item.Key != drag.Key && ScreenRect(v) is { } r && (Upright ? mouse.Y > (r.Top + r.Bottom) / 2 : mouse.X > (r.Left + r.Right) / 2));
         if (index == drag.Index)
             return;
         _trayDrag = (drag.Key, index);
         UpdateTray();
     }
+
+    /// <summary>Whether a point is on the dock, or between it and its side of the screen.</summary>
+    private bool OverDock(Native.RECT dock, int x, int y) => _edge switch
+    {
+        DockEdge.Left => x <= dock.Right + 6 && y >= dock.Top && y <= dock.Bottom,
+        DockEdge.Right => x >= dock.Left - 6 && y >= dock.Top && y <= dock.Bottom,
+        DockEdge.Top => y <= dock.Bottom + 6 && x >= dock.Left && x <= dock.Right,
+        _ => y >= dock.Top - 6 && x >= dock.Left && x <= dock.Right,
+    };
 
     private void EndTrayDrag()
     {
@@ -227,8 +236,11 @@ internal sealed partial class TaskbarWindow
     {
         if (ScreenRect(_arrow) is not { } arrow || ScreenRect(_dock) is not { } dock)
             return;
-        arrow.Top = dock.Top;
-        WindowsTaskbar.ToggleHiddenIcons(arrow, (int)(8 * VisualTreeHelper.GetDpi(this).DpiScaleX));
+        if (Upright)
+            (arrow.Left, arrow.Right) = (dock.Left, dock.Right);
+        else
+            (arrow.Top, arrow.Bottom) = (dock.Top, dock.Bottom);
+        WindowsTaskbar.ToggleHiddenIcons(arrow, (int)(8 * VisualTreeHelper.GetDpi(this).DpiScaleX), _edge);
     }
 
     private void ToggleTrayPanel()

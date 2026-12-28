@@ -51,12 +51,16 @@ Settings are stored in `%LOCALAPPDATA%\DesktopWidgets\settings.json`.
 Turn it on in the settings under **Taskbar**. The Windows taskbar is hidden while it is on and comes back when you turn it off or exit the app.
 
 - Drag app icons to reorder them; drag a running app to the left of the line to pin it. Drag notification icons between the dock and the panel above the arrow.
-- Right-click the dock for Task Manager, **Lock icons** and the settings; right-click an app to pin or unpin it or close its windows.
+- Rest the mouse on an app to see its windows as small live pictures; click one to switch to it.
+- Right-click Start for the tools Windows has there: Device Manager, Terminal, Shut down and so on.
+- **Maximized windows cover it** (right-click the dock, or the settings) gives them the whole screen. The dock slides away while a maximized or snapped window is at its place; rest the mouse there to bring it back.
+- The hidden Windows taskbar moves to the dock's side, so Start opens there. This needs a version of Windows with **Settings > Personalization > Taskbar > Taskbar location**; on others Start stays at the bottom. Your own choice comes back when the dock is turned off.
+- Right-click the dock for Task Manager, **Lock icons**, the side of the screen and the settings; right-click an app to pin or unpin it or close its windows.
 - Click the sound icon for the volume of everything and of each program and to choose the output, the Wi-Fi icon to switch it and pick a network, the battery icon for the charge.
 - Windows lists the Wi-Fi networks only for programs that may know your location: turn on **Let desktop apps access your location** in its privacy settings if the list is empty. That setting is for all desktop apps.
-- Size, bottom margin, which buttons are shown, the background of the icons and the animation are in the settings. A higher frame rate looks smoother and costs more CPU.
+- The side of the screen, the place along it, size, distance from the edge, window previews, which buttons are shown, the background of the icons and the animation are in the settings. A higher frame rate looks smoother and costs more CPU.
 - The glass follows what moves behind it at the rate set under **Appearance**. Meanwhile the dock may be missing from a screenshot or flicker in a screen recording.
-- Good to know: it is on the main monitor only, there are no window thumbnails or badges yet, and a few programs don't send their notification icon again until they restart. Right-click the arrow to open the hidden icons of Windows itself.
+- Good to know: it is on the main monitor only, there are no badges yet, and a few programs don't send their notification icon again until they restart. Right-click the arrow to open the hidden icons of Windows itself.
 
 If something goes wrong, exit the app from the tray menu or start it again: both bring the Windows taskbar back.
 
@@ -124,11 +128,11 @@ Don't add `EnableCompressionInSingleFile`: the compressed assemblies get unpacke
 | `TrayIcon.cs` | Notification-area icon and menu |
 | `SettingsWindow.cs`, `SettingsPages.cs`, `SettingsControls.xaml` | Settings window |
 | `CardWindow.cs`, `CalendarWindow.cs` | Card that grows out of what was clicked; the calendar |
-| `TaskbarHost.cs`, `TaskbarWindow.cs`, `TaskbarTray.cs`, `TaskbarApps.cs` | Own taskbar: its process, the dock, notification icons, apps |
+| `TaskbarHost.cs`, `TaskbarWindow.cs`, `TaskbarTray.cs`, `TaskbarApps.cs`, `TaskbarPreview.cs`, `TaskbarStart.cs`, `TaskbarCover.cs` | Own taskbar: its process, the dock, notification icons, apps, window previews, the menu on Start, making way for maximized windows |
 | `TaskbarSound.cs`, `TaskbarWifi.cs`, `TaskbarBattery.cs` with `DockSound.cs`, `DockWifi.cs`, `DockBattery.cs` | Its sound, Wi-Fi and battery panels, and what they read from Windows |
 | `LiquidGlass.cs`, `GpuGlass.cs`, `LiveBackdrop.cs` | The glass, the same on the graphics card, and following what is behind it |
 | `WorldClock.cs` | Time in other cities |
-| `TrayArea.cs`, `DockSpace.cs`, `WindowsTaskbar.cs` | Receiving notification icons, room for maximized windows, hiding the Windows taskbar |
+| `TrayArea.cs`, `DockSpace.cs`, `WindowsTaskbar.cs`, `WindowsSide.cs` | Receiving notification icons, room for maximized windows, hiding the Windows taskbar and moving it to the dock's side |
 | `Settings.cs` | JSON settings |
 
 ## Credits

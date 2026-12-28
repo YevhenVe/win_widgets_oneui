@@ -298,9 +298,18 @@ public sealed partial class SettingsWindow
 
         page.Children.Add(Header(Strings.SizeHeader));
         page.Children.Add(Card(
+            ChoiceRow("\uE7C2", Strings.DockEdge, null, TaskbarWindow.Edges.ToArray(), () => Settings.DockEdge, edge => app.SetTaskbar(s => s.DockEdge = edge)),
+            ChoiceRow(null, Strings.DockAlign, null, new[]
+            {
+                (DockAlign.Start, Strings.AlignStart), (DockAlign.Center, Strings.AlignCenter), (DockAlign.End, Strings.AlignEnd),
+            }, () => Settings.DockAlign, align => app.SetTaskbar(s => s.DockAlign = align))));
+        page.Children.Add(Card(
             SliderRow("\uE740", Strings.TaskbarSize, null, TaskbarWindow.MinSize, TaskbarWindow.MaxSize, () => TaskbarWindow.Metrics().Size, v => app.SetTaskbar(s => TaskbarWindow.SetFit(s, size: v))),
             SliderRow(null, Strings.TaskbarMargin, null, 0, TaskbarWindow.MaxMargin, () => TaskbarWindow.Metrics().Margin, v => app.SetTaskbar(s => TaskbarWindow.SetFit(s, margin: v))),
             SwitchRow(null, Strings.TaskbarReserve, Strings.TaskbarReserveHint, () => Settings.TaskbarReserve, on => app.SetTaskbar(s => s.TaskbarReserve = on))));
+        page.Children.Add(Card(
+            SwitchRow("\uE740", Strings.DockCovered, Strings.DockCoveredHint, () => Settings.DockCovered, on => app.SetTaskbar(s => s.DockCovered = on)),
+            SliderRow(null, Strings.DockDelay, null, TaskbarWindow.MinDelay, TaskbarWindow.MaxDelay, () => Settings.DockDelay, v => app.SetTaskbar(s => s.DockDelay = v), step: 100, enabled: () => Settings.DockCovered)));
 
         UIElement ButtonRow(string glyph, string name, Func<bool> get, Action<AppSettings, bool> set) => SwitchRow(glyph, name, null, get, on => app.SetTaskbar(s => set(s, on)));
         page.Children.Add(Header(Strings.DockButtonsHeader));
@@ -313,6 +322,7 @@ public sealed partial class SettingsWindow
             SwitchRow(null, Strings.DockBatteryPercent, Strings.DockBatteryPercentHint, () => Settings.DockBatteryPercent, on => app.SetTaskbar(s => s.DockBatteryPercent = on)),
             ButtonRow("\uE9E9", Strings.TaskbarQuickSettings, () => Settings.DockQuickSettings, (s, on) => s.DockQuickSettings = on),
             ButtonRow("\uEA8F", Strings.TaskbarNotifications, () => Settings.DockNotifications, (s, on) => s.DockNotifications = on)));
+        page.Children.Add(Card(SwitchRow("\uE7C4", Strings.DockPreviews, Strings.DockPreviewsHint, () => Settings.DockPreviews, on => app.SetTaskbar(s => s.DockPreviews = on))));
         page.Children.Add(Card(SwitchRow("\uE72E", Strings.DockLocked, Strings.DockLockedHint, () => Settings.DockLocked, on => app.SetTaskbar(s => s.DockLocked = on))));
 
         page.Children.Add(Header(Strings.TaskbarAnimation));

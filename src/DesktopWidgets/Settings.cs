@@ -35,6 +35,10 @@ public sealed record WeatherSnapshot(double Temperature, int Code, bool IsDay, s
     public double Display(bool fahrenheit) => Celsius && fahrenheit ? Temperature * 9 / 5 + 32 : Temperature;
 }
 
+public enum DockEdge { Bottom, Top, Left, Right }
+
+public enum DockAlign { Center, Start, End }
+
 /// <summary>Replaced by <see cref="AppSettings.Tint"/>; only read from old settings files.</summary>
 public enum Theme
 {
@@ -99,6 +103,11 @@ public sealed class AppSettings
     public List<DockPin>? DockPins { get; set; } // the dock's pinned apps in order; null: not yet taken over from Windows
     public List<string>? DockTray { get; set; } // notification icons shown in the dock; null: as Windows has them
     public bool TaskbarReserve { get; set; } = true; // maximized windows end above the dock and follow its size
+    public bool DockCovered { get; set; } // maximized windows get the dock's place too, see TaskbarCover.cs
+    public int DockDelay { get; set; } = 500; // ms the mouse has to rest there for the dock to come back
+    public DockEdge DockEdge { get; set; } // the side of the screen it lies along
+    public DockAlign DockAlign { get; set; } // its place along that side
+    public bool DockPreviews { get; set; } = true; // small live pictures of an app's windows under the mouse, see TaskbarPreview.cs
     public bool DockLocked { get; set; } // icons can't be dragged
     public bool TaskbarAnimation { get; set; } = true; // icons rise under the mouse and slide to a new place, the dock slides away
     public int TaskbarLift { get; set; } = 8; // how far they rise, 0 .. TaskbarWindow.MaxLift

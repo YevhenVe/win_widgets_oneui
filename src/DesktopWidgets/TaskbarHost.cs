@@ -79,6 +79,8 @@ internal static class TaskbarHost
                 return;
             (SettingsStore.Current.DockPins, SettingsStore.Current.DockTray) = (lists.Pins, lists.Tray);
             SettingsStore.Current.DockLocked = lists.Locked ?? SettingsStore.Current.DockLocked;
+            SettingsStore.Current.DockEdge = lists.Edge ?? SettingsStore.Current.DockEdge;
+            SettingsStore.Current.DockCovered = lists.Covered ?? SettingsStore.Current.DockCovered;
             SettingsStore.Save();
         }
         catch (System.Text.Json.JsonException)

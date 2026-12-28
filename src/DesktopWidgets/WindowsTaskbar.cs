@@ -36,6 +36,7 @@ internal static class WindowsTaskbar
     public static void Restore()
     {
         DockSpace.RestoreTaskbar();
+        WindowsSide.Restore();
         var tray = Tray;
         if (tray == IntPtr.Zero || GetProp(tray, Mark) is var mark && mark == IntPtr.Zero)
             return;
@@ -66,12 +67,14 @@ internal static class WindowsTaskbar
             SetProp(standIn, Band, band);
     }
 
-    /// <summary>Its height when it lies along the bottom of the main monitor, shown or not; else null.</summary>
+    private static double? _height;
+
+    /// <summary>Its height when it lies along the bottom of the main monitor, shown or not; elsewhere (see WindowsSide) what it was there, if known.</summary>
     public static double? Height()
     {
         if (!Native.GetWindowRect(Tray, out var r) || r.Right - r.Left <= r.Bottom - r.Top || r.Top <= 0)
-            return null;
-        return (r.Bottom - r.Top) / Screens.Primary().Scale;
+            return _height;
+        return _height = (r.Bottom - r.Top) / Screens.Primary().Scale;
     }
 
     /// <summary>Explorer's taskbar window, not the dock's stand-in for it (see TrayArea).</summary>
@@ -97,9 +100,9 @@ internal static class WindowsTaskbar
 
     /// <summary>
     /// Opens or closes Windows' own panel of hidden notification icons by pressing its arrow, and puts the panel
-    /// above <paramref name="anchor"/> (screen pixels). Works in the background: Explorer can take a moment.
+    /// beside <paramref name="anchor"/> (screen pixels), away from the dock's side of the screen. Works in the background: Explorer can take a moment.
     /// </summary>
-    public static void ToggleHiddenIcons(Native.RECT anchor, int gap)
+    public static void ToggleHiddenIcons(Native.RECT anchor, int gap, DockEdge edge)
     {
         if (Interlocked.Exchange(ref _opening, 1) == 1)
             return;
@@ -126,8 +129,17 @@ internal static class WindowsTaskbar
                     if (panel == IntPtr.Zero || !Native.GetWindowRect(panel, out var r) || r.Right - r.Left < 20)
                         continue;
                     int w = r.Right - r.Left, h = r.Bottom - r.Top;
-                    var x = Math.Max(0, (anchor.Left + anchor.Right - w) / 2);
-                    Native.SetWindowPos(panel, IntPtr.Zero, x, anchor.Top - gap - h, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+                    var screen = Native.PrimaryMonitor();
+                    var x = Math.Clamp((anchor.Left + anchor.Right - w) / 2, 0, Math.Max(0, screen.Right - w));
+                    var y = Math.Clamp((anchor.Top + anchor.Bottom - h) / 2, 0, Math.Max(0, screen.Bottom - h));
+                    (x, y) = edge switch
+                    {
+                        DockEdge.Left => (anchor.Right + gap, y),
+                        DockEdge.Right => (anchor.Left - gap - w, y),
+                        DockEdge.Top => (x, anchor.Bottom + gap),
+                        _ => (x, anchor.Top - gap - h),
+                    };
+                    Native.SetWindowPos(panel, IntPtr.Zero, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
                     Native.SetForegroundWindow(panel); // so a click elsewhere closes it
                     return;
                 }
@@ -149,8 +161,8 @@ internal static class WindowsTaskbar
     /// </summary>
     private static void SlideIn()
     {
-        var bottom = Native.PrimaryMonitor().Bottom;
-        bool Away() => Native.GetWindowRect(Tray, out var r) && r.Top < bottom + 1 && r.Bottom > bottom + 1;
+        var screen = Native.PrimaryMonitor();
+        bool Away() => Native.GetWindowRect(Tray, out var r) && (r.Bottom > screen.Bottom + 1 || r.Right > screen.Right + 1 || r.Top < -1 || r.Left < -1);
         if (!Away())
             return;
         TaskbarWindow.Keys(0x5B, 'B');

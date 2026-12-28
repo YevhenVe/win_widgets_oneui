@@ -219,6 +219,22 @@ internal static class Native
         return false;
     }
 
+    /// <summary>Whether a maximized window, or one snapped to a part of the screen, reaches into the area.</summary>
+    public static bool AnyFilledWindowOver(RECT a)
+    {
+        foreach (var h in TopToBottom())
+        {
+            if (IsAppWindow(h) && (IsZoomed(h) || IsWindowArranged(h)) && !IsDesktop(h) &&
+                DwmGetWindowRect(h, DWMWA_EXTENDED_FRAME_BOUNDS, out var w, Marshal.SizeOf<RECT>()) == 0 &&
+                w.Left < a.Right && w.Right > a.Left && w.Top < a.Bottom && w.Bottom > a.Top)
+                return true;
+        }
+        return false;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowArranged(IntPtr hwnd);
+
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
     private static extern bool GetWorkArea(int action, int param, out RECT area, int flags);
 

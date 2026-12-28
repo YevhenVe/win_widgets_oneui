@@ -18,27 +18,31 @@ using System.Windows.Threading;
 namespace DesktopWidgets;
 
 /// <summary>
-/// Demo of a taskbar in the widgets' style: one glass dock at the bottom centre of the main monitor, in the space of
-/// the Windows taskbar, which is hidden meanwhile (see WindowsTaskbar). It only makes way for full-screen windows.
+/// Demo of a taskbar in the widgets' style: one glass dock along a side of the main monitor, the bottom at first, in
+/// place of the Windows taskbar, which is hidden meanwhile (see WindowsTaskbar). It makes way for full-screen windows,
+/// and for maximized ones if set so (see TaskbarCover).
 /// </summary>
 internal sealed partial class TaskbarWindow : Window
 {
     public const int MinSize = 36, MaxSize = 96, MaxMargin = 60;
     private const double NaturalHeight = 56; // the dock is laid out at this height and scaled to the chosen one
-    private const double Side = 10;     // from the left and right screen edges
-    private const double Shadow = 20;   // transparent room above for the drop shadow
+    private const double Side = 10;     // from the ends of its side of the screen
+    private const double Shadow = 20;   // transparent room on its inner side for the drop shadow
     private const double Cell = 48, Plate = 40;
     public const int MaxLift = 40, MaxFps = 120;
     private static readonly FontFamily Glyphs = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     private readonly Grid _bar = new();
     private readonly TranslateTransform _slide = new();
-    private readonly GlassPill _dock = new(HorizontalAlignment.Center);
-    private readonly StackPanel _left, _right; // the fixed buttons around the apps
+    private readonly GlassPill _dock = new();
+    private readonly StackPanel _row, _left, _right; // everything, and the fixed buttons before and after the apps
     private readonly Border _clock;
+    private readonly StackPanel _clockText = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly Viewbox _clockFit; // for long names on an upright dock
+    private readonly Rectangle[] _dividers;
     private readonly StackPanel _apps = new() { Orientation = Orientation.Horizontal };
-    private readonly TextBlock _time = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right };
-    private readonly TextBlock _date = new() { FontSize = 11.5, Opacity = 0.8, TextAlignment = TextAlignment.Right };
+    private readonly TextBlock _time = new() { FontSize = 14, FontWeight = FontWeights.SemiBold };
+    private readonly TextBlock _date = new() { FontSize = 11.5, Opacity = 0.8 };
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private readonly List<IntPtr> _hooks = new();
@@ -46,7 +50,7 @@ internal sealed partial class TaskbarWindow : Window
     private IntPtr _hwnd;
     private readonly ScaleTransform _size = new(1, 1), _fit = new(1, 1);
     private readonly Dictionary<string, AppButton> _buttons = new();
-    private readonly Border _arrow, _search, _taskView, _sound, _battery, _network, _quickSettings, _notifications;
+    private readonly Border _start, _arrow, _search, _taskView, _sound, _battery, _network, _quickSettings, _notifications;
     private readonly DockNetwork _connection;
     private readonly DockSpace _space;
     private bool _shown = true, _live;
@@ -74,9 +78,17 @@ internal sealed partial class TaskbarWindow : Window
 
         _search = Glyph("\uE721", Strings.TaskbarSearch, () => Keys(VK_LWIN, 'S'));
         _taskView = Glyph("\uE7C4", Strings.TaskbarTaskView, () => Keys(VK_LWIN, VK_TAB));
-        _left = Row(StartButton(), _search, _taskView);
-        var clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), Children = { _time, _date } };
-        _clock = Button(clock, null, ToggleCalendar);
+        _start = StartButton();
+        _start.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ToggleStartPanel();
+        };
+        _left = Row(_start, _search, _taskView);
+        _clockText.Children.Add(_time);
+        _clockText.Children.Add(_date);
+        _clockFit = new Viewbox { Child = _clockText, StretchDirection = StretchDirection.DownOnly };
+        _clock = Button(_clockFit, null, ToggleCalendar);
         _arrow = Glyph("\uE70E", Strings.TaskbarTray, ToggleTrayPanel);
         _arrow.MouseRightButtonUp += (_, e) =>
         {
@@ -94,9 +106,11 @@ internal sealed partial class TaskbarWindow : Window
         StartBattery();
         _connection = new DockNetwork(kind => Dispatcher.InvokeAsync(() => ShowNetwork(kind)));
         _apps.LayoutTransform = _fit;
-        var row = Row(_left, Divider(), _apps, Divider(), _right);
-        row.LayoutTransform = _size;
-        _dock.Child = row;
+        _dividers = new[] { Divider(), Divider(), _runningDivider };
+        _row = Row(_left, _dividers[0], _apps, _dividers[1], _right);
+        _row.LayoutTransform = _size;
+        _dock.Child = _row;
+        SetEdge();
 
         _bar.RenderTransform = _slide;
         _dock.SizeChanged += (_, _) => UpdateLook();
@@ -107,6 +121,11 @@ internal sealed partial class TaskbarWindow : Window
             {
                 Item(menu, Strings.TaskManager, OpenTaskManager);
                 Item(menu, Strings.DockLocked, ToggleLocked, SettingsStore.Current.DockLocked);
+                Item(menu, Strings.DockCovered, ToggleCovered, SettingsStore.Current.DockCovered);
+                var place = new MenuItem { Header = new TextBlock { Text = Strings.DockEdge } };
+                foreach (var (edge, name) in Edges)
+                    Item(place, name, () => ChooseEdge(edge), edge == _edge);
+                menu.Items.Add(place);
                 menu.Items.Add(new Separator());
                 Item(menu, Strings.TaskbarSettings, OpenSettings);
                 Item(menu, Strings.TaskbarTurnOff, () => Application.Current.Shutdown());
@@ -116,7 +135,7 @@ internal sealed partial class TaskbarWindow : Window
         _left.SizeChanged += (_, _) => FitApps();
         _right.SizeChanged += (_, _) => FitApps();
         Content = _bar;
-        _space = new DockSpace(SpaceTop);
+        _space = new DockSpace(SpaceEnd);
         Place();
 
         _backdrop = new LiveBackdrop(() => ScreenRect(_dock) is { } r ? (CaptureArea(r), _hwnd) : null, behind =>
@@ -144,6 +163,8 @@ internal sealed partial class TaskbarWindow : Window
             _refresh.Stop();
             _backdrop.Stop();
             _panel?.Close();
+            _startPanel?.Close();
+            ClosePreview();
             _area.Dispose();
             _connection.Dispose();
             StopSound();
@@ -179,7 +200,11 @@ internal sealed partial class TaskbarWindow : Window
         UpdateLook();
         _tick.Start();
         // Only once this one is up, so there is never no taskbar.
-        Dispatcher.InvokeAsync(WindowsTaskbar.Hide, DispatcherPriority.ApplicationIdle);
+        Dispatcher.InvokeAsync(() =>
+        {
+            WindowsTaskbar.Hide();
+            MoveWindowsTaskbar();
+        }, DispatcherPriority.ApplicationIdle);
         StartTray();
         if (SettingsStore.Current.DockPins is null)
             SaveLists();
@@ -191,7 +216,7 @@ internal sealed partial class TaskbarWindow : Window
         try
         {
             using var output = Console.OpenStandardOutput();
-            output.Write(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new DockLists(_pins, _trayShown, SettingsStore.Current.DockLocked)) + "\n"));
+            output.Write(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new DockLists(_pins, _trayShown, SettingsStore.Current.DockLocked, SettingsStore.Current.DockEdge, SettingsStore.Current.DockCovered)) + "\n"));
             output.Flush();
         }
         catch (Exception)
@@ -201,7 +226,7 @@ internal sealed partial class TaskbarWindow : Window
     }
 
     /// <summary>
-    /// The dock's height and its distance from the bottom of the main monitor: as set, or fitted to the Windows
+    /// The dock's thickness and its distance from the edge of the main monitor: as set, or fitted to the Windows
     /// taskbar's height. On a monitor of another size than they were set on, in proportion, unless set there too.
     /// </summary>
     public static (int Size, int Margin) Metrics() => Metrics(Screens.Primary());
@@ -249,22 +274,28 @@ internal sealed partial class TaskbarWindow : Window
     {
         var screen = Screens.Primary();
         var (size, margin) = Metrics(screen);
-        _dock.Height = size;
+        (_dock.Width, _dock.Height) = Upright ? ((double)size, double.NaN) : (double.NaN, size);
         _size.ScaleX = _size.ScaleY = size / NaturalHeight;
-        // Room above the dock for its shadow and for a raised icon, which leaves the dock.
-        var above = Math.Max(Shadow, Math.Ceiling(Raised * _size.ScaleY) + 2);
-        _bar.Margin = new Thickness(Side, above, Side, margin);
+        // Room on the inner side of the dock for its shadow and for a raised icon, which leaves the dock.
+        var inner = Math.Max(Shadow, Math.Ceiling(Raised * _size.ScaleY) + 2);
+        _bar.Margin = _edge switch
+        {
+            DockEdge.Left => new Thickness(margin, Side, inner, Side),
+            DockEdge.Right => new Thickness(inner, Side, margin, Side),
+            DockEdge.Top => new Thickness(Side, margin, Side, inner),
+            _ => new Thickness(Side, inner, Side, margin),
+        };
         var changed = _screen is not null && !_screen.SamePlace(screen);
-        (_screen, _height) = (screen, above + size + margin);
+        (_screen, _depth) = (screen, inner + size + margin);
         if (_hwnd == IntPtr.Zero)
         {
             // Close enough to open on the right monitor; put right once there is a window.
-            (Width, Height) = (screen.Width, _height);
-            (Left, Top) = (0, screen.Height - _height);
+            (Width, Height) = Upright ? (_depth, screen.Height) : (screen.Width, _depth);
+            (Left, Top) = (_edge == DockEdge.Right ? screen.Width - _depth : 0, _edge == DockEdge.Bottom ? screen.Height - _depth : 0);
         }
         else
         {
-            var r = Bounds(screen, _height);
+            var r = Bounds(screen, _depth, _edge);
             Native.SetWindowPos(_hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
         }
         FitApps();
@@ -276,16 +307,106 @@ internal sealed partial class TaskbarWindow : Window
             _space.Update();
     }
 
-    private double _height; // of the window, in units
+    private double _depth; // of the window, from the edge of the screen inwards, in units
 
-    /// <summary>The window's place in screen pixels: all along the bottom edge.</summary>
-    internal static Native.RECT Bounds(ScreenSpot screen, double height) => new()
+    /// <summary>The window's place in screen pixels: all along its side of the screen.</summary>
+    internal static Native.RECT Bounds(ScreenSpot screen, double depth, DockEdge edge = DockEdge.Bottom)
     {
-        Left = screen.Left,
-        Top = screen.Bottom - (int)Math.Ceiling(height * screen.Scale),
-        Right = screen.Right,
-        Bottom = screen.Bottom,
+        var pixels = (int)Math.Ceiling(depth * screen.Scale);
+        return new Native.RECT
+        {
+            Left = edge == DockEdge.Right ? screen.Right - pixels : screen.Left,
+            Top = edge == DockEdge.Bottom ? screen.Bottom - pixels : screen.Top,
+            Right = edge == DockEdge.Left ? screen.Left + pixels : screen.Right,
+            Bottom = edge == DockEdge.Top ? screen.Top + pixels : screen.Bottom,
+        };
+    }
+
+    // The side of the screen
+
+    private DockEdge _edge;
+
+    /// <summary>On the left or right, where everything goes from top to bottom.</summary>
+    private bool Upright => _edge is DockEdge.Left or DockEdge.Right;
+
+    /// <summary>Towards its side of the screen: it slides away there, and icons rise the other way.</summary>
+    private Vector Outwards => _edge switch
+    {
+        DockEdge.Left => new Vector(-1, 0),
+        DockEdge.Right => new Vector(1, 0),
+        DockEdge.Top => new Vector(0, -1),
+        _ => new Vector(0, 1),
     };
+
+    private double Along(Point p) => Upright ? p.Y : p.X;
+
+    private DependencyProperty AlongAxis => Upright ? TranslateTransform.YProperty : TranslateTransform.XProperty;
+
+    private DependencyProperty AcrossAxis => Upright ? TranslateTransform.XProperty : TranslateTransform.YProperty;
+
+    internal static IEnumerable<(DockEdge Edge, string Name)> Edges => new[]
+    {
+        (DockEdge.Bottom, Strings.EdgeBottom), (DockEdge.Top, Strings.EdgeTop), (DockEdge.Left, Strings.EdgeLeft), (DockEdge.Right, Strings.EdgeRight),
+    };
+
+    /// <summary>Start and Windows' panels open where its taskbar is.</summary>
+    private void MoveWindowsTaskbar() => WindowsSide.Follow(_edge, SettingsStore.Current.DockAlign, () =>
+    {
+        WindowsTaskbar.Hide(); // it may have been drawn anew
+        Dispatcher.InvokeAsync(_space.Update);
+    });
+
+    private void ChooseEdge(DockEdge edge)
+    {
+        SettingsStore.Current.DockEdge = edge;
+        SettingsChanged();
+        SaveLists();
+    }
+
+    /// <summary>Turns everything in the dock to the side of the screen in the settings; Place then moves it there.</summary>
+    private void SetEdge()
+    {
+        var settings = SettingsStore.Current;
+        var changed = _edge != settings.DockEdge;
+        CardWindow.DockSide = _edge = settings.DockEdge;
+        var along = settings.DockAlign;
+        _dock.HorizontalAlignment = Upright ? HorizontalAlignment.Stretch : along switch
+        {
+            DockAlign.Start => HorizontalAlignment.Left,
+            DockAlign.End => HorizontalAlignment.Right,
+            _ => HorizontalAlignment.Center,
+        };
+        _dock.VerticalAlignment = !Upright ? VerticalAlignment.Stretch : along switch
+        {
+            DockAlign.Start => VerticalAlignment.Top,
+            DockAlign.End => VerticalAlignment.Bottom,
+            _ => VerticalAlignment.Center,
+        };
+        _dock.Upright = Upright;
+        foreach (var panel in new[] { _row, _left, _apps, _right, _tray, _batteryRow })
+            panel.Orientation = Upright ? Orientation.Vertical : Orientation.Horizontal;
+        const double gap = (DividerWidth - 1) / 2;
+        foreach (var line in _dividers)
+        {
+            (line.Width, line.Height) = Upright ? (26d, 1d) : (1d, 26d);
+            line.Margin = Upright ? new Thickness(0, gap, 0, gap) : new Thickness(gap, 0, gap, 0);
+        }
+        _time.TextAlignment = _date.TextAlignment = Upright ? TextAlignment.Center : TextAlignment.Right;
+        _clockFit.MaxWidth = Upright ? 46 : double.PositiveInfinity;
+        _clock.MaxHeight = _battery.MaxHeight = Upright ? double.PositiveInfinity : 42;
+        _clockFit.Margin = _batteryRow.Margin = Upright ? new Thickness(0, 7, 0, 7) : new Thickness(8, 0, 8, 0);
+        _batteryPercent.Margin = Upright ? new Thickness(0, 2, 0, 0) : new Thickness(5, 0, 0, 1);
+        _batteryRow.HorizontalAlignment = _batteryPercent.HorizontalAlignment = HorizontalAlignment.Center;
+        if (!changed)
+            return;
+        ClosePreview();
+        foreach (var axis in new[] { TranslateTransform.XProperty, TranslateTransform.YProperty })
+            _slide.BeginAnimation(axis, null);
+        (_slide.X, _slide.Y) = (0, 0);
+        _shown = true; // the next tick hides it again under a full-screen window
+        foreach (var button in _buttons.Values)
+            button.Turn();
+    }
 
     /// <summary>
     /// Goes by where the window really is: while monitors change, Windows moves and resizes it after the dock has
@@ -296,7 +417,7 @@ internal sealed partial class TaskbarWindow : Window
         var screen = Screens.Primary();
         if (_hwnd == IntPtr.Zero || _screen is null || !Native.GetWindowRect(_hwnd, out var r))
             return;
-        if (_screen.SamePlace(screen) && r.Equals(Bounds(screen, _height)))
+        if (_screen.SamePlace(screen) && r.Equals(Bounds(screen, _depth, _edge)))
         {
             _placeTries = 0;
             return;
@@ -307,14 +428,22 @@ internal sealed partial class TaskbarWindow : Window
         UpdateLook();
     }
 
-    /// <summary>Where maximized windows end: as far above the dock as it is from the screen edge, within reason.</summary>
-    private int? SpaceTop()
+    /// <summary>Where maximized windows end: as far from the dock as it is from the screen edge, within reason, or at the edge if they may cover it.</summary>
+    private (DockEdge Edge, int End)? SpaceEnd()
     {
-        if (!SettingsStore.Current.TaskbarReserve)
+        var covered = SettingsStore.Current.DockCovered;
+        if (!SettingsStore.Current.TaskbarReserve && !covered)
             return null;
         var screen = Screens.Primary();
         var (size, margin) = Metrics(screen);
-        return screen.Bottom - (int)Math.Round((size + margin + Math.Clamp(margin, 4, 12)) * screen.Scale);
+        var depth = covered ? 0 : (int)Math.Round((size + margin + Math.Clamp(margin, 4, 12)) * screen.Scale);
+        return (_edge, _edge switch
+        {
+            DockEdge.Left => screen.Left + depth,
+            DockEdge.Top => screen.Top + depth,
+            DockEdge.Right => screen.Right - depth,
+            _ => screen.Bottom - depth,
+        });
     }
 
     private void OnDisplayChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
@@ -327,12 +456,17 @@ internal sealed partial class TaskbarWindow : Window
     /// <summary>Applies settings changed in the widgets' menu.</summary>
     public void SettingsChanged()
     {
+        SetEdge();
+        if (_tick.IsEnabled)
+            MoveWindowsTaskbar();
+        if (!SettingsStore.Current.DockPreviews)
+            ClosePreview();
         UpdateClock();
         ShowButtons();
         UpdateTray();
         Place();
         foreach (var button in _buttons.Values)
-            button.UpdatePlate();
+            button.Update();
         UpdateLayout();
         UpdateLook();
     }
@@ -354,8 +488,8 @@ internal sealed partial class TaskbarWindow : Window
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var a = pill.PointToScreen(new Point(0, 0));
         var b = pill.PointToScreen(new Point(pill.ActualWidth, pill.ActualHeight));
-        var offset = _slide.Y * dpi;
-        return new Native.RECT { Left = (int)Math.Round(a.X), Top = (int)Math.Round(a.Y - offset), Right = (int)Math.Round(b.X), Bottom = (int)Math.Round(b.Y - offset) };
+        var (x, y) = (_slide.X * dpi, _slide.Y * dpi);
+        return new Native.RECT { Left = (int)Math.Round(a.X - x), Top = (int)Math.Round(a.Y - y), Right = (int)Math.Round(b.X - x), Bottom = (int)Math.Round(b.Y - y) };
     }
 
     /// <summary>The screen under the dock without the dock itself, for the glass over other windows.</summary>
@@ -373,7 +507,7 @@ internal sealed partial class TaskbarWindow : Window
     private static Native.RECT CaptureArea(Native.RECT r)
     {
         var screen = Native.VirtualScreen();
-        var margin = LiquidGlass.Reach((r.Bottom - r.Top) / 2.0) + 8;
+        var margin = LiquidGlass.Reach(Math.Min(r.Right - r.Left, r.Bottom - r.Top) / 2.0) + 8;
         return new Native.RECT
         {
             Left = Math.Max(screen.Left, r.Left - margin),
@@ -393,7 +527,7 @@ internal sealed partial class TaskbarWindow : Window
             return;
         WindowsTaskbar.Hide(); // Explorer shows it again now and then, e.g. after a restart
 
-        var show = !Native.IsFullScreenOver(Native.GetForegroundWindow(), dock);
+        var show = !Native.IsFullScreenOver(Native.GetForegroundWindow(), dock) && !MakesWay(dock);
         var live = show && Native.AnyAppWindowOver(new List<Native.RECT> { dock });
         if (live)
             _backdrop.Start();
@@ -451,14 +585,16 @@ internal sealed partial class TaskbarWindow : Window
     private void Slide(bool show)
     {
         _shown = show;
-        var to = show ? 0 : _height;
+        if (!show)
+            ClosePreview();
+        var to = show ? 0 : _depth * (Outwards.X + Outwards.Y);
         if (!Animated)
         {
-            _slide.BeginAnimation(TranslateTransform.YProperty, null);
-            _slide.Y = to;
+            _slide.BeginAnimation(AcrossAxis, null);
+            _slide.SetValue(AcrossAxis, to);
             return;
         }
-        Animate(_slide, TranslateTransform.YProperty, null, to, show ? 260 : 200, show ? EasingMode.EaseOut : EasingMode.EaseIn);
+        Animate(_slide, AcrossAxis, null, to, show ? 260 : 200, show ? EasingMode.EaseOut : EasingMode.EaseIn);
     }
 
     // Apps
@@ -471,7 +607,10 @@ internal sealed partial class TaskbarWindow : Window
         var active = Native.GetForegroundWindow();
         var signature = string.Join("|", apps.Select(a => $"{a.Key}:{a.Pin is not null}:{string.Join(",", a.Windows)}:{a.Windows.Contains(active)}"));
         if (signature == _signature)
+        {
+            UpdatePreview(); // a title may have changed
             return;
+        }
         _signature = signature;
         // Buttons are kept, so one that is lifted under the mouse doesn't drop when its app is clicked.
         var views = new List<AppButton>();
@@ -482,6 +621,9 @@ internal sealed partial class TaskbarWindow : Window
             button.Show(app, app.Windows.Contains(active));
             views.Add(button);
         }
+        if (_previewed is { } previewed && !views.Contains(previewed))
+            ClosePreview(); // its last window is gone
+        UpdatePreview();
         var row = views.Cast<UIElement>().ToList();
         if (apps.Any(a => a.Pin is null))
             row.Insert(apps.Count(a => a.Pin is not null), _runningDivider);
@@ -498,7 +640,10 @@ internal sealed partial class TaskbarWindow : Window
     {
         if (_apps.Children.Count == 0)
             return;
-        var room = ((_screen?.Width ?? Width) - 2 * (Side + GlassPill.SidePadding)) / _size.ScaleX - 2 * DividerWidth - _left.ActualWidth - _right.ActualWidth;
+        var (length, buttons) = Upright
+            ? (_screen?.Height ?? Height, _left.ActualHeight + _right.ActualHeight)
+            : (_screen?.Width ?? Width, _left.ActualWidth + _right.ActualWidth);
+        var room = (length - 2 * (Side + GlassPill.SidePadding)) / _size.ScaleX - 2 * DividerWidth - buttons;
         var need = _apps.Children.OfType<AppButton>().Count() * Cell + DividerWidth;
         _fit.ScaleX = _fit.ScaleY = Math.Clamp(room / need, 0.3, 1);
     }
@@ -508,17 +653,18 @@ internal sealed partial class TaskbarWindow : Window
     /// <summary>Puts the row in a new order; what was there already slides to its new place.</summary>
     private void SetRow(List<UIElement> row)
     {
-        var before = _apps.Children.OfType<AppButton>().ToDictionary(v => v, v => v.TranslatePoint(default, _apps).X);
+        var before = _apps.Children.OfType<AppButton>().ToDictionary(v => v, v => Along(v.TranslatePoint(default, _apps)));
         _apps.Children.Clear();
         row.ForEach(v => _apps.Children.Add(v));
         _apps.UpdateLayout();
         foreach (var (view, x) in before)
             if (view != _dragged && _apps.Children.Contains(view))
-                view.SlideFrom(x - (view.TranslatePoint(default, _apps).X - view.Shift));
+                view.SlideFrom(x - (Along(view.TranslatePoint(default, _apps)) - view.Shift));
     }
 
     private void StartAppDrag(AppButton button)
     {
+        ClosePreview();
         _dragged = button;
         Panel.SetZIndex(button, 1);
         button.IsDragged = true;
@@ -528,10 +674,10 @@ internal sealed partial class TaskbarWindow : Window
     {
         if (_dragged is not { } button)
             return;
-        var x = Mouse.GetPosition(_apps).X;
+        var x = Along(Mouse.GetPosition(_apps));
         var row = _apps.Children.Cast<UIElement>().ToList();
         var others = row.Where(v => v != button).ToList();
-        double Middle(UIElement v) => v is AppButton b ? b.Home(_apps) + Cell / 2 : v.TranslatePoint(new Point(0.5, 0), _apps).X;
+        double Middle(UIElement v) => v is AppButton b ? b.Home(_apps) + Cell / 2 : Along(v.TranslatePoint(new Point(0.5, 0.5), _apps));
         var at = others.Count(v => Middle(v) < x);
         // Right of the line are only running apps; one that is closed would vanish there. The menu unpins it.
         var line = others.IndexOf(_runningDivider);
@@ -542,7 +688,7 @@ internal sealed partial class TaskbarWindow : Window
             others.Insert(at, button);
             SetRow(others);
         }
-        var limit = Math.Max(0, _apps.ActualWidth - Cell);
+        var limit = Math.Max(0, (Upright ? _apps.ActualHeight : _apps.ActualWidth) - Cell);
         button.Shift = Math.Clamp(x - Cell / 2, 0, limit) - button.Home(_apps);
     }
 
@@ -584,8 +730,10 @@ internal sealed partial class TaskbarWindow : Window
         private readonly Image _icon = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         private readonly Path _plate = new() { Data = IconPlate.Shape(Plate) };
         private readonly TranslateTransform _lift = new();
-        private readonly Rectangle _mark = new() { Height = 3.5, RadiusX = 1.75, RadiusY = 1.75, VerticalAlignment = VerticalAlignment.Bottom };
+        private readonly Rectangle _mark = new() { RadiusX = 1.75, RadiusY = 1.75 };
         private readonly TranslateTransform _move = new();
+        private readonly TaskbarWindow _owner;
+        private readonly Grid _face;
         private TaskbarApp _app = null!;
 
         public TaskbarApp App => _app;
@@ -595,42 +743,39 @@ internal sealed partial class TaskbarWindow : Window
         /// <summary>How far it is drawn from its place in the row.</summary>
         public double Shift
         {
-            get => _move.X;
+            get => (double)_move.GetValue(_owner.AlongAxis);
             set
             {
-                _move.BeginAnimation(TranslateTransform.XProperty, null);
-                _move.X = value;
+                _move.BeginAnimation(_owner.AlongAxis, null);
+                _move.SetValue(_owner.AlongAxis, value);
             }
         }
 
-        /// <summary>The left edge of its place in the row.</summary>
-        public double Home(UIElement row) => TranslatePoint(default, row).X - _move.X;
+        /// <summary>Where its place in the row begins.</summary>
+        public double Home(UIElement row) => _owner.Along(TranslatePoint(default, row)) - Shift;
 
         public void SlideFrom(double shift)
         {
             Shift = 0;
             if (Math.Abs(shift) > 0.5 && Animated)
-                Animate(_move, TranslateTransform.XProperty, shift, 0, 190);
+                Animate(_move, _owner.AlongAxis, shift, 0, 190);
         }
 
         public AppButton(TaskbarWindow owner)
         {
-            (Width, Height) = (Cell, 52);
+            _owner = owner;
             RenderTransform = _move;
             Background = Brushes.Transparent; // the whole cell takes the mouse, and it stays put while the icon rises
             RenderOptions.SetBitmapScalingMode(_icon, BitmapScalingMode.HighQuality);
             _mark.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding { Path = new PropertyPath(TextElement.ForegroundProperty), Source = owner._dock });
-            Children.Add(new Grid
-            {
-                Width = Plate,
-                Height = Plate,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 5, 0, 0),
-                RenderTransform = _lift,
-                Children = { _plate, _icon },
-            });
+            Children.Add(_face = new Grid { Width = Plate, Height = Plate, RenderTransform = _lift, Children = { _plate, _icon } });
             Children.Add(_mark);
-            MouseEnter += (_, _) => Rise(-Raised);
+            Turn();
+            MouseEnter += (_, _) =>
+            {
+                Rise(Raised);
+                owner.HoverApp(this);
+            };
             MouseLeave += (_, _) => Rise(0);
             Dragging.Attach(this, owner._bar, _ => owner.Click(_app), () => owner.StartAppDrag(this), owner.MoveAppDrag, owner.EndAppDrag);
             MouseUp += (_, e) =>
@@ -648,34 +793,65 @@ internal sealed partial class TaskbarWindow : Window
         public void Show(TaskbarApp app, bool active)
         {
             _app = app;
-            ToolTip = app.Name;
             _icon.Source = TaskbarApps.Icon(app);
-            _mark.Width = active ? 16 : app.Windows.Count > 1 ? 10 : 5;
+            _markLength = active ? 16 : app.Windows.Count > 1 ? 10 : 5;
             _mark.Opacity = active ? 1 : 0.6;
             _mark.Visibility = app.Windows.Count > 0 ? Visibility.Visible : Visibility.Hidden;
-            UpdatePlate();
+            Update();
         }
 
-        public void UpdatePlate()
+        /// <summary>Follows the settings.</summary>
+        public void Update()
         {
             _plate.Fill = IconPlate.Fill(_icon.Source);
             _icon.Width = _icon.Height = _plate.Fill is null ? 34 : 28;
+            (_mark.Width, _mark.Height) = _owner.Upright ? (3.5d, _markLength) : (_markLength, 3.5d);
+            ToolTip = _app.Windows.Count > 0 && SettingsStore.Current.DockPreviews ? null : _app.Name; // the preview has the name
         }
 
-        private void Rise(double to)
+        private double _markLength = 5;
+
+        /// <summary>Lays it out for the dock's side of the screen: the mark lies on that side, the icon away from it.</summary>
+        public void Turn()
         {
+            foreach (var move in new[] { _lift, _move })
+            {
+                move.BeginAnimation(TranslateTransform.XProperty, null);
+                move.BeginAnimation(TranslateTransform.YProperty, null);
+                (move.X, move.Y) = (0, 0);
+            }
+            (Width, Height) = _owner.Upright ? (52d, Cell) : (Cell, 52d);
+            var center = (HorizontalAlignment.Center, VerticalAlignment.Center);
+            ((_mark.HorizontalAlignment, _mark.VerticalAlignment), (_face.HorizontalAlignment, _face.VerticalAlignment), _face.Margin) = _owner._edge switch
+            {
+                DockEdge.Left => ((HorizontalAlignment.Left, center.Item2), (HorizontalAlignment.Right, center.Item2), new Thickness(0, 0, 5, 0)),
+                DockEdge.Right => ((HorizontalAlignment.Right, center.Item2), (HorizontalAlignment.Left, center.Item2), new Thickness(5, 0, 0, 0)),
+                DockEdge.Top => ((center.Item1, VerticalAlignment.Top), (center.Item1, VerticalAlignment.Bottom), new Thickness(0, 0, 0, 5)),
+                _ => ((center.Item1, VerticalAlignment.Bottom), (center.Item1, VerticalAlignment.Top), new Thickness(0, 5, 0, 0)),
+            };
+        }
+
+        private void Rise(double height)
+        {
+            var to = -height * (_owner.Outwards.X + _owner.Outwards.Y);
             if (!Animated)
             {
-                _lift.BeginAnimation(TranslateTransform.YProperty, null); // a finished animation still holds the value
-                _lift.Y = to;
+                _lift.BeginAnimation(_owner.AcrossAxis, null); // a finished animation still holds the value
+                _lift.SetValue(_owner.AcrossAxis, to);
             }
             else
-                Animate(_lift, TranslateTransform.YProperty, null, to, to < 0 ? 170 : 240);
+                Animate(_lift, _owner.AcrossAxis, null, to, height > 0 ? 170 : 240);
         }
     }
 
     private void Click(TaskbarApp app)
     {
+        if (app.Windows.Count > 1 && SettingsStore.Current.DockPreviews && _buttons.TryGetValue(app.Key, out var button))
+        {
+            ShowPreview(button);
+            return;
+        }
+        ClosePreview();
         switch (app.Windows.Count)
         {
             case 0:
@@ -719,9 +895,6 @@ internal sealed partial class TaskbarWindow : Window
 
     private static Rectangle Divider() => new()
     {
-        Width = 1,
-        Height = 26,
-        Margin = new Thickness((DividerWidth - 1) / 2, 0, (DividerWidth - 1) / 2, 0),
         Fill = new SolidColorBrush(Color.FromArgb(0x55, 0xA0, 0xA0, 0xA0)),
     };
 
@@ -802,7 +975,7 @@ internal sealed partial class TaskbarWindow : Window
         return button;
     }
 
-    private static void Item(ContextMenu menu, string text, Action click, bool isChecked = false)
+    private static void Item(ItemsControl menu, string text, Action click, bool isChecked = false)
     {
         // A TextBlock, as an underscore in a plain header would become an access key.
         var item = new MenuItem { Header = new TextBlock { Text = text }, IsChecked = isChecked };
@@ -812,11 +985,13 @@ internal sealed partial class TaskbarWindow : Window
 
     private void ShowMenu(Action<ContextMenu> fill)
     {
+        ClosePreview();
         var menu = new ContextMenu { Placement = PlacementMode.MousePoint };
         fill(menu);
         var before = Native.GetForegroundWindow();
         menu.Closed += (_, _) =>
         {
+            _menuOpen = false;
             // Nothing chosen that took the focus: hand it back.
             Dispatcher.InvokeAsync(() =>
             {
@@ -824,7 +999,7 @@ internal sealed partial class TaskbarWindow : Window
                     Native.SetForegroundWindow(before);
             }, DispatcherPriority.Background);
         };
-        menu.IsOpen = true;
+        menu.IsOpen = _menuOpen = true;
         // Without foreground the menu would not close when clicking elsewhere.
         if (PresentationSource.FromVisual(menu) is HwndSource popup)
             Native.SetForegroundWindow(popup.Handle);
@@ -834,6 +1009,8 @@ internal sealed partial class TaskbarWindow : Window
     {
         var now = DateTime.Now;
         var (time, date) = (now.ToString("t", Strings.Culture), now.ToString("ddd, d MMM", Strings.Culture));
+        if (Upright) // in short lines
+            (time, date) = (string.Join("\n", time.Split(' ', '\u00A0', '\u202F')), now.ToString("ddd", Strings.Culture) + "\n" + now.ToString("d MMM", Strings.Culture));
         if (_time.Text != time)
             _time.Text = time;
         if (_date.Text != date)
@@ -894,18 +1071,22 @@ internal sealed partial class TaskbarWindow : Window
 
         private readonly ShapeLayer _frostLayer = new(), _tint = new(), _outline = new(line: 1) { IsHitTestVisible = false };
         private readonly ShapeLayer _hit = new() { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) }; // takes the mouse where the glass is clear
-        private readonly Border _content = new() { Padding = new Thickness(SidePadding, 0, SidePadding, 0) }; // not cut to the shape: icons rise out of it
+        private readonly Border _content = new(); // not cut to the shape: icons rise out of it
         private readonly ImageBrush _frost = new() { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
         private readonly GlassShadow _shadow = new(14, 3);
         private readonly LiquidGlass _liquid = new();
         private WriteableBitmap? _glass;
         private ImageBrush? _glassBrush;
 
-        public GlassPill(HorizontalAlignment side)
+        public GlassPill()
         {
-            HorizontalAlignment = side;
             foreach (var layer in new FrameworkElement[] { _shadow, _frostLayer, _tint, _outline, _hit, _content })
                 Children.Add(layer);
+        }
+
+        public bool Upright
+        {
+            set => _content.Padding = value ? new Thickness(0, SidePadding, 0, SidePadding) : new Thickness(SidePadding, 0, SidePadding, 0);
         }
 
         public UIElement Child
@@ -913,6 +1094,7 @@ internal sealed partial class TaskbarWindow : Window
             set
             {
                 ((FrameworkElement)value).VerticalAlignment = VerticalAlignment.Center;
+                ((FrameworkElement)value).HorizontalAlignment = HorizontalAlignment.Center;
                 _content.Child = value;
             }
         }
@@ -924,7 +1106,7 @@ internal sealed partial class TaskbarWindow : Window
             if (rect is not { } r || w <= 0 || h <= 0)
                 return;
             var settings = SettingsStore.Current;
-            var share = h / WidgetWindow.PillHeight; // the widgets' proportions at this height
+            var share = Math.Min(w, h) / WidgetWindow.PillHeight; // the widgets' proportions at this thickness
             var radius = WidgetWindow.PillRadius * share;
             var pixels = (r.Bottom - r.Top) / h;
 
@@ -962,7 +1144,7 @@ internal sealed partial class TaskbarWindow : Window
 }
 
 /// <summary>What the dock tells the widgets to save.</summary>
-internal sealed record DockLists(List<DockPin> Pins, List<string>? Tray, bool? Locked = null);
+internal sealed record DockLists(List<DockPin> Pins, List<string>? Tray, bool? Locked = null, DockEdge? Edge = null, bool? Covered = null);
 
 internal static class TaskbarExtensions
 {
