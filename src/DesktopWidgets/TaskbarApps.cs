@@ -19,10 +19,12 @@ internal sealed class TaskbarApp
     public string? AppId { get; init; }
     public string? Exe { get; init; }
     public string? Shortcut { get; init; }
+    public string? Command { get; init; }
+    public string? IconFile { get; init; }
     public DockPin? Pin { get; init; }
     public List<IntPtr> Windows { get; } = new();
 
-    public DockPin ToPin() => Pin ?? new DockPin { Key = Key, Name = Name, AppId = AppId, Exe = Exe };
+    public DockPin ToPin() => Pin ?? new DockPin { Key = Key, Name = Name, AppId = AppId, Exe = Exe, Command = Command, Icon = IconFile };
 
     /// <summary>Same app: the same app id, or the same exe when either side has no app id.</summary>
     public bool Matches(string? appId, string? exe) =>
@@ -38,10 +40,12 @@ internal sealed class TaskbarApp
                 Process.Start(new ProcessStartInfo(Shortcut) { UseShellExecute = true })?.Dispose();
             else if (AppId is not null && TaskbarApps.IsInstalled(AppId)) // a web app's exe is just the browser
                 Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{AppId}") { UseShellExecute = true })?.Dispose();
+            else if (Command is not null && TaskbarApps.SplitCommand(Command) is var (file, arguments))
+                Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true })?.Dispose();
             else if (Exe is not null && !Exe.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) && !Exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
                 Process.Start(new ProcessStartInfo(Exe) { UseShellExecute = true })?.Dispose();
-            else if (AppId is not null)
-                Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{AppId}") { UseShellExecute = true })?.Dispose();
+            else if (AppId is not null && TaskbarApps.InstalledBase(AppId) is { } id) // for an id it doesn't know, Explorer would open Documents
+                Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{id}") { UseShellExecute = true })?.Dispose();
         }
         catch (Exception)
         {
@@ -63,7 +67,7 @@ internal static class TaskbarApps
     public static List<TaskbarApp> Read(List<DockPin> pins)
     {
         // Fresh objects each time: the window lists are filled in per read.
-        var apps = pins.Select(p => new TaskbarApp { Key = p.Key, Name = p.Name, AppId = p.AppId, Exe = p.Exe, Shortcut = p.Shortcut, Pin = p }).ToList();
+        var apps = pins.Select(p => new TaskbarApp { Key = p.Key, Name = p.Name, AppId = p.AppId, Exe = p.Exe, Shortcut = p.Shortcut, Command = p.Command, IconFile = p.Icon, Pin = p }).ToList();
         var running = new List<TaskbarApp>();
         foreach (var hwnd in AppWindows())
         {
@@ -73,8 +77,16 @@ internal static class TaskbarApps
             var app = apps.Concat(running).FirstOrDefault(a => a.Matches(appId, exe));
             if (app is null)
             {
-                app = new TaskbarApp { Key = appId ?? exe!, Name = ExeName(exe) ?? Title(hwnd), AppId = appId, Exe = exe };
+                var (command, name, icon) = Relaunch(hwnd);
+                app = new TaskbarApp { Key = appId ?? exe!, Name = name ?? ExeName(exe) ?? Title(hwnd), AppId = appId, Exe = exe, Command = command, IconFile = icon };
                 running.Add(app);
+            }
+            else if (app.Pin is { Command: null, Shortcut: null } pin && Relaunch(hwnd) is { Command: { } known } own)
+            {
+                // Pinned before the dock knew about these; in use from the next read on.
+                (pin.Command, pin.Name, pin.Icon) = (known, own.Name ?? pin.Name, own.Icon);
+                Icons.Remove(pin.Key);
+                PinsChanged = true;
             }
             app.Windows.Add(hwnd);
         }
@@ -86,6 +98,9 @@ internal static class TaskbarApps
             app.Windows.Sort((a, b) => a.ToInt64().CompareTo(b.ToInt64()));
         return apps;
     }
+
+    /// <summary>Set when reading has completed a pin, for the dock to save it.</summary>
+    public static bool PinsChanged { get; set; }
 
     /// <summary>The order of the apps that run without being pinned.</summary>
     public static void SetOrder(IEnumerable<string> keys) => _order = keys.ToList();
@@ -125,6 +140,33 @@ internal static class TaskbarApps
             return false;
         Marshal.ReleaseComObject(item);
         return true;
+    }
+
+    /// <summary>The app itself for an id one of its windows made up from it: "...!MSTeams" for "...!MSTeams.Work". Null when it isn't installed.</summary>
+    public static string? InstalledBase(string appId)
+    {
+        for (var id = appId; ; id = id[..id.LastIndexOf('.')])
+        {
+            if (IsInstalled(id))
+                return id;
+            if (id.LastIndexOf('.') <= id.IndexOf('!') || !id.Contains('!'))
+                return null;
+        }
+    }
+
+    /// <summary>The program and what follows it. Paths with spaces should be in quotes, but not every program does that.</summary>
+    public static (string File, string Arguments) SplitCommand(string command)
+    {
+        command = Environment.ExpandEnvironmentVariables(command).Trim();
+        if (command.StartsWith('"') && command.IndexOf('"', 1) is > 0 and var quote)
+            return (command[1..quote], command[(quote + 1)..].Trim());
+        for (var space = command.IndexOf(' '); space > 0; space = command.IndexOf(' ', space + 1))
+        {
+            if (File.Exists(command[..space]))
+                return (command[..space], command[(space + 1)..].Trim());
+        }
+        var first = command.IndexOf(' ');
+        return first < 0 || File.Exists(command) ? (command, "") : (command[..first], command[(first + 1)..].Trim());
     }
 
     public static string? ExePath(uint pid)
@@ -201,6 +243,31 @@ internal static class TaskbarApps
         return (appId, exe);
     }
 
+    /// <summary>What a window tells the taskbar about pinning it: the command that opens it again, and the name and icon for that.</summary>
+    private static (string? Command, string? Name, string? Icon) Relaunch(IntPtr hwnd)
+    {
+        var id = typeof(IPropertyStore).GUID;
+        if (SHGetPropertyStoreForWindow(hwnd, ref id, out var store) != 0)
+            return default;
+        try
+        {
+            string? Read(uint pid) => ReadString(store, AppIdKey with { pid = pid }, release: false);
+            if (Read(5) is null || Read(2) is not { } command) // they only count together with an id of the window's own
+                return default;
+            var name = Read(4);
+            if (name is not null && name.StartsWith('@')) // a text in one of the program's files
+            {
+                var text = new StringBuilder(260);
+                name = SHLoadIndirectString(name, text, text.Capacity, IntPtr.Zero) == 0 ? text.ToString() : null;
+            }
+            return (command, name, Read(3));
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(store);
+        }
+    }
+
     private static (string? AppId, string? Target) ReadShortcut(string file)
     {
         var id = typeof(IPropertyStore).GUID;
@@ -239,8 +306,20 @@ internal static class TaskbarApps
             return icon;
         icon = (app.Shortcut is not null ? ShellIcon(app.Shortcut) : null)
             ?? (app.AppId is not null ? ShellIcon("shell:AppsFolder\\" + app.AppId) : null)
+            ?? (app.IconFile is not null ? FileIcon(app.IconFile) : null)
             ?? (app.Exe is not null ? ShellIcon(app.Exe) : null);
         return Icons[app.Key] = icon;
+    }
+
+    /// <summary>From "file" or "file,0". Others in a file can't be had this way; the program's own icon has to do then.</summary>
+    private static ImageSource? FileIcon(string file)
+    {
+        file = Environment.ExpandEnvironmentVariables(file);
+        var comma = file.LastIndexOf(',');
+        if (comma > 0 && int.TryParse(file[(comma + 1)..], out var index))
+            file = index == 0 ? file[..comma] : "";
+        file = file.Trim().Trim('"');
+        return File.Exists(file) ? ShellIcon(file) : null;
     }
 
     /// <summary>The name and icon of a running program, for the sound panel. Kept, as reading them takes a while.</summary>
@@ -388,6 +467,9 @@ internal static class TaskbarApps
     {
         [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr bitmap);
     }
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHLoadIndirectString(string source, StringBuilder text, int size, IntPtr reserved);
 
     [DllImport("ole32.dll")]
     private static extern int PropVariantClear(ref PROPVARIANT value);

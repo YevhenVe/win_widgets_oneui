@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Own taskbar: a pinned window of a program with several accounts or profiles (a work account in Teams, for one) opened the Documents folder. It now opens that account, and has its name and icon, as on the Windows taskbar. Apps pinned before are put right as soon as their window is open.
+
 ## 1.5.0 — 2026-12-27
 
 ### New

@@ -604,6 +604,12 @@ internal sealed partial class TaskbarWindow : Window
         if (_dragged is not null)
             return; // read again at the end of it
         var apps = TaskbarApps.Read(_pins);
+        if (TaskbarApps.PinsChanged)
+        {
+            TaskbarApps.PinsChanged = false;
+            SaveLists();
+            apps = TaskbarApps.Read(_pins);
+        }
         var active = Native.GetForegroundWindow();
         var signature = string.Join("|", apps.Select(a => $"{a.Key}:{a.Pin is not null}:{string.Join(",", a.Windows)}:{a.Windows.Contains(active)}"));
         if (signature == _signature)

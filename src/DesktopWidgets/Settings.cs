@@ -63,6 +63,8 @@ public sealed class DockPin
     public string? AppId { get; set; }
     public string? Exe { get; set; }
     public string? Shortcut { get; set; }
+    public string? Command { get; set; } // how the app's window says it is started again, e.g. for one of several accounts
+    public string? Icon { get; set; }    // and the picture that goes with it
 }
 
 /// <summary>The dock's height and distance from the edge on one size of monitor; null: in proportion to the screen.</summary>
