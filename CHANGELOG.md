@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 — 2026-12-28
 
 ### New
 - Own taskbar: a Start menu of its own, on glass. Your picture and name, a search that filters while you type (also in the wrong keyboard layout), Quick Access and all apps. Sort by your own order, name or date; show a grid or a list in three sizes; drag apps to reorder them or to pin them to the dock. Lock, sign out, sleep, hibernate, shut down and restart are behind the power button. Click your picture for the account settings, right-click it to choose another. It starts with what is pinned to Windows' Start. It opens in the middle of the screen, next to the dock. The Windows key opens it too; the settings can give the key, or the button as well, back to Windows' own.
