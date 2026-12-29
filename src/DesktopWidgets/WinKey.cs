@@ -56,7 +56,11 @@ internal static class WinKey
         while (GetMessage(out var message, IntPtr.Zero, 0, 0) > 0)
         {
             if (message.Message != 0x0312) // WM_HOTKEY
+            {
+                // For the window above. Left alone, a request to paint it comes again at once, without end.
+                DispatchMessage(ref message);
                 continue;
+            }
             if (message.First == 1)
                 _pressed?.Invoke();
             else if (!_seen && Enabled)
@@ -164,6 +168,9 @@ internal static class WinKey
 
     [DllImport("user32.dll")]
     private static extern int GetMessage(out WindowMessage message, IntPtr hwnd, uint from, uint to);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr DispatchMessage(ref WindowMessage message);
 
     [DllImport("user32.dll")]
     private static extern bool PostThreadMessage(uint thread, uint message, IntPtr first, IntPtr second);

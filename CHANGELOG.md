@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+- Own taskbar: it could keep one processor core fully busy (4 to 5 % in Task Manager on a processor with 20 threads) for as long as it ran, with nothing happening on the screen. The part that listens for the Windows key was asked by Windows to repaint its invisible window, never answered, and was asked again without end. In 1.6.0 and 1.6.1.
+
 ## 1.6.1 — 2026-12-28
 
 ### Performance
