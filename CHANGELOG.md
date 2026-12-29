@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.1 — 2026-12-28
 
 ### Performance
 Own taskbar: over a window in which something moves, the dock now takes about a third to a half of the processor time it took in 1.6.0 (measured on one PC: 0.3 to 0.5 % of the processor instead of 1.0 to 1.3 %).
