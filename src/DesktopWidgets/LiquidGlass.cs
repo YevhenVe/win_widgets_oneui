@@ -25,14 +25,21 @@ internal sealed class LiquidGlass
     private int _cropVersion = -1;
     private int _cropBlur = -1;
     private WriteableBitmap? _bitmap;
-    private byte[] _pixels = Array.Empty<byte>();
+    private byte[] _pixels = Array.Empty<byte>(), _part = Array.Empty<byte>();
     private Source? _gpuSource;
     private Int32Rect _gpuCrop; // the part of it the graphics card blurs
+    private int _drawn = -1; // the version of the live picture _pixels were made from
+    private object? _drawnAs; // and everything else that made them
 
     /// <summary>What the glass shows: BGRA pixels whose top left is at (OriginX, OriginY) on screen. A new Version drops the cached blur.</summary>
     public sealed record Source(byte[] Pixels, int Width, int Height, int OriginX, int OriginY, int Version)
     {
         private static int _captures;
+
+        /// <summary>The version it differs from in nothing but <see cref="Change"/>, if any.</summary>
+        public int Before { get; init; } = -1;
+
+        public Int32Rect Change { get; init; }
 
         /// <summary>A picture of the screen, with a version no other has.</summary>
         public Source(byte[] pixels, Native.RECT area)
@@ -73,6 +80,22 @@ internal sealed class LiquidGlass
     /// </summary>
     public WriteableBitmap? Render(Native.RECT rect, double refraction, double? cornerRadius = null, Source? source = null, int step = 1, double minBand = 0, bool smooth = false)
     {
+        if (Draw(rect, refraction, cornerRadius, source, step, minBand, smooth) is not var (pixels, width, height, changed))
+            return null;
+        if (_bitmap is null || _bitmap.PixelWidth != width || _bitmap.PixelHeight != height)
+            (_bitmap, changed) = (new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null), true);
+        if (changed)
+            _bitmap.WritePixels(new Int32Rect(0, 0, width, height), pixels, width * 4, 0);
+        return _bitmap;
+    }
+
+    /// <summary>
+    /// The same as bare pixels, good until the next call, and whether they differ from the last ones. Of a live picture
+    /// only what has changed is drawn again.
+    /// </summary>
+    /// <param name="exact">The shape ends where it ends, for a picture that no mask cuts out.</param>
+    public (byte[] Pixels, int Width, int Height, bool Changed)? Draw(Native.RECT rect, double refraction, double? cornerRadius = null, Source? source = null, int step = 1, double minBand = 0, bool smooth = false, bool exact = false)
+    {
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
         step = Math.Max(1, step);
         // Slack only pays off for the wallpaper, which stays the same while the widget moves.
@@ -97,9 +120,6 @@ internal sealed class LiquidGlass
 
         // Output size: every step-th screen pixel.
         int outW = (width + step - 1) / step, outH = (height + step - 1) / step;
-        if (_bitmap is null || _bitmap.PixelWidth != outW || _bitmap.PixelHeight != outH)
-            _bitmap = new WriteableBitmap(outW, outH, 96, 96, PixelFormats.Pbgra32, null);
-
         var stride = outW * 4;
         if (_pixels.Length != stride * outH)
             _pixels = new byte[stride * outH];
@@ -114,8 +134,43 @@ internal sealed class LiquidGlass
         if (smooth && radius > 0.5)
         {
             (corner, exponent) = Corners.Superellipse(radius, hw * 2, hh * 2);
-            grow = 1;
+            grow = exact ? 0 : 1;
         }
+
+        // The columns to draw: all of them, or those that a change of the live picture reaches.
+        int from = 0, to = outW;
+        var (left, top) = (rect.Left - originX, rect.Top - originY);
+        var drawnAs = (width, height, left, top, (refraction, radius, band, blur), smooth, exact);
+        if (live is not null && step == 1 && _drawn >= 0 && (_drawn == live.Version || _drawn == live.Before) && drawnAs.Equals(_drawnAs))
+        {
+            var bent = (int)Math.Ceiling(bend * (1 + Fringe)) + 2;
+            var far = blur > 0 ? 3 * Math.Max(1, (int)Math.Round(blur / 1.7)) : 0; // three passes of the blur
+            var change = live.Change;
+            from = Math.Clamp(change.X - left - bent - far, 0, outW);
+            to = Math.Clamp(change.X + change.Width - left + bent + far, 0, outW);
+            var seen = _drawn != live.Version && from < to && change.Y < top + height + bent + far && change.Y + change.Height > top - bent - far;
+            _drawn = live.Version;
+            if (!seen)
+                return (dst, outW, outH, false);
+            if (to - from < outW * 3 / 4)
+            {
+                // A small picture with all that those columns need, in place of the whole one.
+                int first = Math.Max(need.X, left + from - bent - far), end = Math.Min(need.X + need.Width, left + to + bent + far);
+                source = Cut(live, Math.Clamp(first, 0, fullW - 1), Math.Clamp(end, 1, fullW));
+                need = new Int32Rect(first + originX - source.OriginX, need.Y, end - first, need.Height);
+                (full, fullW, originX) = (source.Pixels, source.Width, source.OriginX);
+                live = source;
+            }
+            else
+            {
+                (from, to) = (0, outW);
+            }
+        }
+        else
+        {
+            (_drawn, _drawnAs) = live is null || step > 1 ? (-1, (object?)null) : (live.Version, drawnAs);
+        }
+        var part = to - from < outW;
 
         if (live is not null)
         {
@@ -123,27 +178,32 @@ internal sealed class LiquidGlass
                 (_gpuSource, _gpuCrop) = (live, need);
             var shape = new GpuGlass.Shape
             {
-                Width = outW, Height = outH, Step = step, HalfWidth = (float)hw, HalfHeight = (float)hh,
+                Width = to - from, Height = outH, Left = from, Step = step, HalfWidth = (float)hw, HalfHeight = (float)hh,
                 OffsetX = rect.Left - originX - _gpuCrop.X, OffsetY = rect.Top - originY - _gpuCrop.Y,
                 Corner = (float)corner, Exponent = (float)exponent, Grow = (float)grow, Band = (float)band, Bend = (float)bend, Fringe = (float)Fringe, Edge = (float)edge,
             };
-            if (GpuGlass.Render(live, _gpuCrop, blur, shape, dst))
+            if (part && _part.Length < (to - from) * outH * 4)
+                _part = new byte[(to - from) * outH * 4];
+            if (GpuGlass.Render(live, _gpuCrop, blur, shape, part ? _part : dst))
             {
-                _bitmap.WritePixels(new Int32Rect(0, 0, outW, outH), dst, stride, 0);
-                return _bitmap;
+                for (var y = 0; part && y < outH; y++)
+                    Buffer.BlockCopy(_part, y * (to - from) * 4, dst, y * stride + from * 4, (to - from) * 4);
+                return (dst, outW, outH, true);
             }
         }
 
         if (_cropVersion != source.Version || _cropBlur != blur || !Contains(_cropRect, need))
             Crop(full, fullW, fullH, Inflate(need, slack), blur, source.Version);
 
-        Array.Clear(dst);
+        for (var y = 0; y < outH; y++)
+            Array.Clear(dst, y * stride + from * 4, (to - from) * 4);
         // Shape pixel (x, y) is crop pixel (x + dx, y + dy).
         double dx = rect.Left - originX - _cropRect.X, dy = rect.Top - originY - _cropRect.Y;
         int cw = _cropRect.Width, ch = _cropRect.Height, cs = cw * 4;
 
+        var (bentFor, bentBy) = (double.NaN, 0.0); // the same all along a straight edge
         for (var outY = 0; outY < outH; outY++)
-        for (var outX = 0; outX < outW; outX++)
+        for (var outX = from; outX < to; outX++)
         {
             // The centre of this output pixel, in screen pixels from the shape's top left.
             double fx = (outX + 0.5) * step, fy = (outY + 0.5) * step;
@@ -186,8 +246,9 @@ internal sealed class LiquidGlass
                 continue;
 
             // 1 at the rim, 0 deeper than the band.
-            var t = Math.Clamp(1 + dist / band, 0, 1);
-            var offset = bend * Math.Pow(t, 2.2);
+            if (dist != bentFor)
+                (bentFor, bentBy) = (dist, bend * Math.Pow(Math.Clamp(1 + dist / band, 0, 1), 2.2));
+            var offset = bentBy;
             double sx = fx + dx, sy = fy + dy;
 
             double r, g, b;
@@ -204,14 +265,23 @@ internal sealed class LiquidGlass
             }
 
             var i = outY * stride + outX * 4;
-            dst[i] = (byte)Math.Clamp(b * coverage, 0, 255);
-            dst[i + 1] = (byte)Math.Clamp(g * coverage, 0, 255);
-            dst[i + 2] = (byte)Math.Clamp(r * coverage, 0, 255);
+            dst[i] = (byte)Math.Clamp(b * coverage + 0.5, 0, 255);
+            dst[i + 1] = (byte)Math.Clamp(g * coverage + 0.5, 0, 255);
+            dst[i + 2] = (byte)Math.Clamp(r * coverage + 0.5, 0, 255);
             dst[i + 3] = (byte)Math.Round(coverage * 255);
         }
 
-        _bitmap.WritePixels(new Int32Rect(0, 0, outW, outH), dst, stride, 0);
-        return _bitmap;
+        return (dst, outW, outH, true);
+    }
+
+    /// <summary>These columns of a picture as one of their own.</summary>
+    private static Source Cut(Source s, int left, int right)
+    {
+        var width = right - left;
+        var pixels = new byte[width * s.Height * 4];
+        for (var y = 0; y < s.Height; y++)
+            Buffer.BlockCopy(s.Pixels, (y * s.Width + left) * 4, pixels, y * width * 4, width * 4);
+        return new Source(pixels, new Native.RECT { Left = s.OriginX + left, Top = s.OriginY, Right = s.OriginX + right, Bottom = s.OriginY + s.Height });
     }
 
     /// <summary>Copies a part of the wallpaper (edges extended past its borders) and blurs it.</summary>
@@ -254,20 +324,28 @@ internal sealed class LiquidGlass
         int lines = horizontal ? h : w, length = horizontal ? w : h;
         int step = horizontal ? 4 : w * 4, lineStep = horizontal ? w * 4 : 4;
         var window = r * 2 + 1;
+        var share = ((1 << 22) + window - 1) / window; // times this and shifted, in place of a slow division
         for (var line = 0; line < lines; line++)
         {
             var start = line * lineStep;
-            for (var c = 0; c < 3; c++) // blue, green, red: alpha is never read
+            var end = start + (length - 1) * step;
+            // Running sums of blue, green and red with the edge pixels repeated; alpha is never read.
+            int b = r, g = r, red = r;
+            for (var k = -r; k <= r; k++)
             {
-                // Running sum with the edge pixels repeated.
-                var sum = 0;
-                for (var k = -r; k <= r; k++)
-                    sum += src[start + Math.Clamp(k, 0, length - 1) * step + c];
-                for (var i = 0; i < length; i++)
-                {
-                    dst[start + i * step + c] = (byte)(sum / window);
-                    sum += src[start + Math.Min(i + r + 1, length - 1) * step + c] - src[start + Math.Max(i - r, 0) * step + c];
-                }
+                var at = start + Math.Clamp(k, 0, length - 1) * step;
+                (b, g, red) = (b + src[at], g + src[at + 1], red + src[at + 2]);
+            }
+            int into = start, comes = start + (r + 1) * step, goes = start - r * step;
+            for (var i = 0; i < length; i++, into += step, comes += step, goes += step)
+            {
+                dst[into + 2] = (byte)((long)red * share >> 22);
+                dst[into + 1] = (byte)((long)g * share >> 22);
+                dst[into] = (byte)((long)b * share >> 22);
+                int next = Math.Min(comes, end), last = Math.Max(goes, start);
+                red += src[next + 2] - src[last + 2];
+                g += src[next + 1] - src[last + 1];
+                b += src[next] - src[last];
             }
         }
     }

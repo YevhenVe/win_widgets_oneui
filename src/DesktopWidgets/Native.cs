@@ -365,6 +365,9 @@ internal static class Native
         lock (CaptureGate) // or one capture would show the window again in the middle of another
         {
             var excluded = hidden != IntPtr.Zero && SetWindowDisplayAffinity(hidden, 0x11); // WDA_EXCLUDEFROMCAPTURE
+            var pane = GlassPane.Of(hidden);
+            if (pane != IntPtr.Zero)
+                SetWindowDisplayAffinity(pane, 0x11);
             var popups = Array.FindAll(Popups, popup => SetWindowDisplayAffinity(popup, 0x11));
             try
             {
@@ -374,6 +377,8 @@ internal static class Native
             {
                 if (excluded)
                     SetWindowDisplayAffinity(hidden, 0); // WDA_NONE
+                if (pane != IntPtr.Zero)
+                    SetWindowDisplayAffinity(pane, 0);
                 foreach (var popup in popups)
                     SetWindowDisplayAffinity(popup, 0);
             }

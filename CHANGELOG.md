@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+Own taskbar: over a window in which something moves, the dock now takes about a third to a half of the processor time it took in 1.6.0 (measured on one PC: 0.3 to 0.5 % of the processor instead of 1.0 to 1.3 %).
+- A tiny change under the dock, such as a blinking cursor, had all of its glass drawn again and cost as much as a video. Now only the part of the glass that has changed is drawn, and nothing when the change can't be seen through it.
+- Every new picture in the glass had the whole dock drawn again, with its icons, clock and shadow. The moving picture now has a layer of its own below the dock, and the dock is drawn only when it changes itself.
+- The processor was kept busy while it waited for the graphics card. It sleeps meanwhile.
+
+### Fixed
+- Own taskbar: now and then maximized windows ended too far from the dock after a start, with an empty strip between them, and stayed that way. The dock now waits until the Windows taskbar has given up its space, and puts a wrong distance right by itself.
+
 ## 1.6.0 — 2026-12-28
 
 ### New

@@ -141,6 +141,17 @@ internal class Glass : Grid
     /// <summary>It lies over other windows, so without a picture of them it has a plain background. Else it shows the wallpaper.</summary>
     public bool Floats { get; init; }
 
+    /// <summary>
+    /// The window it is in, while that rests: a live picture then goes into a <see cref="GlassPane"/> below it. For glass
+    /// that is there all day; what opens for a moment, or is moving, draws the picture itself.
+    /// </summary>
+    public IntPtr Resting { get; set; }
+
+    private readonly GlassPane _pane = new();
+
+    /// <summary>For a glass that had a window in <see cref="Resting"/>, when that closes.</summary>
+    public void Close() => _pane.Close();
+
     /// <summary>The text colour on it, which what lies on it inherits.</summary>
     public Brush Text { get; private set; } = LightText;
 
@@ -173,7 +184,10 @@ internal class Glass : Grid
         _tint.Background = plain ? Brushes.Transparent : TintBrush();
         _line.Background = LineBrush();
         if (_shadow is not null) // under clear glass it would show
-            _shadow.Visibility = Settings.WidgetShadow && _picture.Background != Clear ? Visibility.Visible : Visibility.Hidden;
+        {
+            _shadow.Visibility = Settings.WidgetShadow && (_pane.Shown || _picture.Background != Clear) ? Visibility.Visible : Visibility.Hidden;
+            _shadow.Hollow(_pane.Shown, radius, w, h);
+        }
         Text = plain ? (Brush)FindResource("Menu.Text") : TextOn(luminance);
         if (!ReferenceEquals(TextElement.GetForeground(this), Text))
             TextElement.SetForeground(this, Text);
@@ -181,12 +195,20 @@ internal class Glass : Grid
 
     private (Brush? Picture, double Luminance) Picture(Native.RECT at, double radius, double band, LiquidGlass.Source? behind, int step)
     {
+        if (behind is null || Resting == IntPtr.Zero)
+            _pane.Hide();
         if (behind is null && (Floats || Backdrop.Image is null))
             return (null, 0.25);
         var area = Backdrop.Map(at);
         var luminance = behind is null ? Backdrop.Luminance(area) : Luminance(behind, at);
         if (behind is null && !Settings.LiquidGlass && Settings.BlurAmount <= 0)
             return (null, luminance);
+        if (behind is not null && Resting != IntPtr.Zero)
+        {
+            if (_liquid.Draw(at, Refraction, radius, behind, step, band, Corners.Smooth, exact: true) is var (pixels, width, height, changed) && (!changed && _pane.Shown || _pane.Show(Resting, at, pixels, width, height)))
+                return (null, luminance);
+            _pane.Hide();
+        }
         if (_liquid.Render(at, Refraction, radius, behind, step, band, Corners.Smooth) is { } bitmap)
         {
             if (_bitmap != bitmap)

@@ -25,7 +25,7 @@ internal static unsafe class GpuGlass
         public float OffsetX, OffsetY; // from the shape's pixels to the crop's
         public float Step, HalfWidth, HalfHeight, Corner;
         public float Exponent, Grow, Band, Bend;
-        public float Fringe, Edge, Unused2, Unused3;
+        public float Fringe, Edge, Left, Unused2; // Left: where the result starts in the shape
     }
 
     private static readonly object Gate = new();
@@ -104,11 +104,25 @@ internal static unsafe class GpuGlass
         Run(_bend, _blurred.Input, IntPtr.Zero, _result.Output, shape.Width, shape.Height);
 
         ((delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)Method(_context, 47))(_context, _readable.Pointer, _result.Pointer); // CopyResource
-        Mapped mapped;
-        Check(((delegate* unmanaged<IntPtr, IntPtr, uint, int, uint, Mapped*, int>)Method(_context, 14))(_context, _readable.Pointer, 0, 1, 0, &mapped)); // Map, to read
+        ((delegate* unmanaged<IntPtr, void>)Method(_context, 111))(_context); // Flush: off it goes
+        // Asleep until the card is done: the driver's own way to wait keeps a processor core busy.
+        Mapped mapped = default;
+        var result = StillDrawing;
+        for (var tries = 0; tries < 20 && result == StillDrawing; tries++)
+        {
+            LiveBackdrop.Pause(0.5);
+            result = Map(0x100000, &mapped); // without waiting
+        }
+        Check(result == StillDrawing ? Map(0, &mapped) : result);
         Marshal.Copy(mapped.Data, pixels, 0, count * 4);
         ((delegate* unmanaged<IntPtr, IntPtr, uint, void>)Method(_context, 15))(_context, _readable.Pointer, 0); // Unmap
     }
+
+    private const int StillDrawing = unchecked((int)0x887A000A);
+
+    /// <summary>Opens the finished picture to read.</summary>
+    private static int Map(uint flags, Mapped* mapped) =>
+        ((delegate* unmanaged<IntPtr, IntPtr, uint, int, uint, Mapped*, int>)Method(_context, 14))(_context, _readable.Pointer, 0, 1, flags, mapped);
 
     /// <summary>One side of the blur's bell curve: three box blurs in one go, as the processor does them.</summary>
     internal static float[] Weights(int blur)
@@ -323,7 +337,7 @@ internal static unsafe class GpuGlass
             int2 Size; float2 Offset;
             float Step, HalfWidth, HalfHeight, Corner;
             float Exponent, Grow, Band, Bend0;
-            float Fringe, Edge, Unused2, Unused3;
+            float Fringe, Edge, Left, Unused2;
         };
         StructuredBuffer<uint> Input : register(t0);
         StructuredBuffer<float> Weights : register(t1);
@@ -368,7 +382,7 @@ internal static unsafe class GpuGlass
         void Bend(uint3 id : SV_DispatchThreadID)
         {
             if (any((int2)id.xy >= Size)) return;
-            float2 place = (id.xy + 0.5) * Step;
+            float2 place = (id.xy + 0.5) * Step + float2(Left, 0);
             float2 p = place - float2(HalfWidth, HalfHeight);
             float2 q = abs(p) - (float2(HalfWidth, HalfHeight) - Corner);
             float distance;

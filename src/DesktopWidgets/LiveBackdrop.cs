@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32.SafeHandles;
 
@@ -65,10 +66,10 @@ internal sealed class LiveBackdrop
             var (last, spare) = (_last, _spare);
             _busy = true;
             Native.FindPopups();
-            var (pixels, same) = await Task.Run(() =>
+            var (pixels, change) = await Task.Run(() =>
             {
                 var captured = Native.CaptureScreenWithout(where.Window, where.Area, spare);
-                return (captured, captured is not null && last is not null && Fits(last, where.Area) && captured.AsSpan().SequenceEqual(last.Pixels));
+                return (captured, captured is not null && last is not null && Fits(last, where.Area) ? Difference(captured, last.Pixels, last.Width) : (Int32Rect?)null);
             });
             _busy = false;
             if (run != _run)
@@ -78,13 +79,13 @@ internal sealed class LiveBackdrop
                     Look();
                 return;
             }
-            if (same)
+            if (change is { IsEmpty: true })
             {
                 (_spare, _quiet) = (pixels, _quiet + 1);
             }
             else if (pixels is not null)
             {
-                _last = new LiquidGlass.Source(pixels, where.Area);
+                _last = new LiquidGlass.Source(pixels, where.Area) { Before = change is null ? -1 : last!.Version, Change = change ?? default };
                 _quiet = 0;
                 _changed(_last);
                 _spare = last?.Pixels;
@@ -106,7 +107,7 @@ internal sealed class LiveBackdrop
     }
 
     /// <summary>Waits to the millisecond; the usual timers go in steps of 16, too coarse for 60 pictures a second.</summary>
-    private static void Pause(double milliseconds)
+    internal static void Pause(double milliseconds)
     {
         using var timer = new SafeWaitHandle(CreateWaitableTimerEx(IntPtr.Zero, null, 2, 0x1F0003), true); // high resolution, all access
         var due = -(long)(milliseconds * 10_000); // relative, in units of 100 ns
@@ -124,6 +125,27 @@ internal sealed class LiveBackdrop
 
     [DllImport("kernel32.dll")]
     private static extern uint WaitForSingleObject(SafeWaitHandle handle, uint milliseconds);
+
+    /// <summary>The part in which two pictures differ; empty when they are the same.</summary>
+    internal static Int32Rect Difference(byte[] a, byte[] b, int width)
+    {
+        Span<uint> one = MemoryMarshal.Cast<byte, uint>(a.AsSpan()), two = MemoryMarshal.Cast<byte, uint>(b.AsSpan());
+        int left = width, right = -1, top = -1, bottom = -1;
+        for (var y = 0; y < one.Length / width; y++)
+        {
+            Span<uint> p = one.Slice(y * width, width), q = two.Slice(y * width, width);
+            var first = p.CommonPrefixLength(q);
+            if (first == width)
+                continue;
+            var last = width - 1;
+            while (last > right && p[last] == q[last])
+                last--;
+            (left, right, bottom) = (Math.Min(left, first), Math.Max(right, last), y);
+            if (top < 0)
+                top = y;
+        }
+        return top < 0 ? Int32Rect.Empty : new Int32Rect(left, top, right - left + 1, bottom - top + 1);
+    }
 
     private static bool Fits(LiquidGlass.Source source, Native.RECT area) =>
         source.OriginX == area.Left && source.OriginY == area.Top && source.Width == area.Right - area.Left && source.Height == area.Bottom - area.Top;

@@ -24,7 +24,7 @@ internal sealed class DockSpace : IDisposable
     private readonly int _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private bool _registered;
     private int _thickness = -1; // of the strip set last; -1: none yet
-    private int _tries;
+    private int _tries, _waits, _restarts, _wrong;
 
     public DockSpace(Func<(DockEdge Edge, int End)?> end)
     {
@@ -52,8 +52,20 @@ internal sealed class DockSpace : IDisposable
     /// <summary>Follows the dock shortly after its last change: every step moves all maximized windows.</summary>
     public void Update()
     {
-        _tries = 0;
+        (_tries, _waits, _restarts) = (0, 0, 0);
         Settle(250);
+    }
+
+    /// <summary>
+    /// Called every second: Windows tells nobody when its taskbar gives its space back late. Once for every time windows
+    /// have ended in the wrong place for a while, as another program may insist on it.
+    /// </summary>
+    public void Watch()
+    {
+        if (_end() is not var (edge, end) || Beyond(edge, Native.WorkArea(), end) == 0)
+            _wrong = 0;
+        else if (++_wrong == 5)
+            Update();
     }
 
     /// <summary>The main monitor is another one: starts over there, as Explorer keeps app bars by monitor.</summary>
@@ -79,6 +91,23 @@ internal sealed class DockSpace : IDisposable
             return;
         }
         HideTaskbarByItself();
+        if (!_registered && TaskbarStays())
+        {
+            // It keeps its space until it has slid away, and other bars line up on it. Now and then Explorer notes the
+            // switch but leaves it where it is; off and on again gets it going.
+            if (++_waits <= 15)
+            {
+                Settle(200);
+                return;
+            }
+            if (File.Exists(Note) && _restarts++ < 3)
+            {
+                _waits = 0;
+                SetState(State() & ~ABS_AUTOHIDE);
+                Settle(300);
+                return;
+            }
+        }
         if (Beyond(edge, Native.PrimaryMonitor(), end) <= 0)
         {
             Remove(); // windows get all of the screen: without the switch above, the Windows taskbar would keep its space
@@ -96,11 +125,22 @@ internal sealed class DockSpace : IDisposable
         // Other app bars take space too, on either side of ours, and Explorer lets go of its taskbar's a moment late.
         // So go by where windows really end, and correct the strip until that is right.
         var error = Beyond(edge, Native.WorkArea(), end);
-        if (_thickness >= 0 && error == 0 || ++_tries > 10)
+        if (_thickness >= 0 && error == 0)
             return;
+        if (++_tries > 10 || _thickness == 0 && error < 0 && _tries > 3)
+        {
+            // Others take more than that by themselves. They may have lined up on what is gone by now: all over again.
+            if (_restarts++ < 3)
+            {
+                Remove();
+                (_tries, _waits) = (0, 0);
+                Settle(400);
+            }
+            return;
+        }
         Settle(400);
         if (_thickness == 0 && error < 0)
-            return; // others take more than that by themselves, so far
+            return;
         var screen = Native.PrimaryMonitor();
         data.Edge = edge switch { DockEdge.Left => 0, DockEdge.Top => 1, DockEdge.Right => 2, _ => 3 }; // ABE_LEFT and so on
         data.Rect = Strip(edge, screen, Beyond(edge, screen, end));
@@ -217,6 +257,17 @@ internal sealed class DockSpace : IDisposable
             // Tried again at the next start.
         }
     }
+
+    /// <summary>Whether the Windows taskbar still keeps its space: it is on the screen and windows end beside it.</summary>
+    private static bool TaskbarStays()
+    {
+        const int rest = 4; // pixels it leaves at the edge
+        return Native.GetWindowRect(WindowsTaskbar.Tray, out var r) && Overlap(r, Native.PrimaryMonitor()) > rest && Overlap(r, Native.WorkArea()) <= 0;
+    }
+
+    /// <summary>The smaller side of what two rectangles share; none or less when they don't.</summary>
+    private static int Overlap(Native.RECT a, Native.RECT b) =>
+        Math.Min(Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left), Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top));
 
     private static int State()
     {

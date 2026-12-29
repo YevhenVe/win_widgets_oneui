@@ -55,6 +55,7 @@ internal sealed partial class TaskbarWindow : Window
     private readonly Border _start, _arrow, _search, _taskView, _sound, _battery, _network, _quickSettings, _notifications;
     private readonly DockNetwork _connection;
     private readonly DockSpace _space;
+    private long _spaceSeen; // when it was last checked
     private bool _shown = true, _live;
     private readonly LiveBackdrop _backdrop;
     private LiquidGlass.Source? _behind; // the last capture, for the glass over a window
@@ -200,6 +201,7 @@ internal sealed partial class TaskbarWindow : Window
             foreach (var hook in _hooks)
                 Native.UnhookWinEvent(hook);
             Glass.Changed -= UpdateLook;
+            _dock.Close();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         };
     }
@@ -507,6 +509,7 @@ internal sealed partial class TaskbarWindow : Window
     {
         if (_hwnd == IntPtr.Zero)
             return;
+        _dock.Resting = _shown && _slide is { X: 0, Y: 0 } ? _hwnd : IntPtr.Zero;
         _dock.UpdateLook(ScreenRect(_dock), _live ? _behind : null);
     }
 
@@ -553,6 +556,11 @@ internal sealed partial class TaskbarWindow : Window
     {
         UpdateClock();
         KeepPlace();
+        if (Environment.TickCount64 - _spaceSeen >= 1000)
+        {
+            _spaceSeen = Environment.TickCount64;
+            _space.Watch();
+        }
         if (ScreenRect(_dock) is not { } dock)
             return;
         WindowsTaskbar.Hide(); // Explorer shows it again now and then, e.g. after a restart
