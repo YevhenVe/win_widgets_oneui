@@ -172,7 +172,7 @@ public sealed partial class SettingsWindow : Window
     private static TextBlock Glyph(string glyph, double size, Thickness margin) => new()
     {
         Text = glyph,
-        FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+        FontFamily = CardParts.Glyphs,
         FontSize = size,
         Margin = margin,
         VerticalAlignment = VerticalAlignment.Center,

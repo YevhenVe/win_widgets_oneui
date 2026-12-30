@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using static DesktopWidgets.CardParts;
 
 namespace DesktopWidgets;
 
@@ -75,9 +76,7 @@ internal sealed class CalendarWindow : CardWindow
                 continue;
             if (_cities.Count == 0)
             {
-                var line = new Rectangle { Height = 1, Opacity = 0.18, Margin = new Thickness(6, 8, 6, 6) };
-                line.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding(nameof(Foreground)) { Source = this });
-                body.Children.Add(line);
+                body.Children.Add(CardLine(new Thickness(6, 8, 6, 6)));
             }
             var time = new TextBlock { FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             Typography.SetNumeralAlignment(time, FontNumeralAlignment.Tabular);
@@ -142,7 +141,7 @@ internal sealed class CalendarWindow : CardWindow
                 VerticalAlignment = VerticalAlignment.Center,
             },
         };
-        ((Path)button.Child).SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding(nameof(Foreground)) { Source = this });
+        ((Path)button.Child).SetBinding(Shape.StrokeProperty, ForegroundOf(button.Child));
         return button;
     }
 

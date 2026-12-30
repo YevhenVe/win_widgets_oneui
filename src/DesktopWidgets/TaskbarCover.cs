@@ -67,7 +67,7 @@ internal sealed partial class TaskbarWindow
 
     /// <summary>Something of the dock's is open or being dragged.</summary>
     private bool InUse => _menuOpen || _dragged is not null || _trayDrag is not null || _preview is not null || _panel is not null ||
-        _startPanel is not null || _startMenu is not null || _dropping || _calendar is not null || _soundPanel is not null || _wifiPanel is not null || _batteryPanel is not null;
+        _startPanel is not null || _startMenu is not null || _dropping || _calendar is not null || _soundPanel is not null || _wifiPanel is not null || _batteryPanel is not null || _languagePanel is not null;
 
     /// <summary>The dock's place with the gap to its side of the screen, where the mouse ends up by itself.</summary>
     private Native.RECT ToEdge(Native.RECT dock)

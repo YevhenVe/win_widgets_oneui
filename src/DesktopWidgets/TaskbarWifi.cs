@@ -10,6 +10,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using static DesktopWidgets.CardParts;
 
 namespace DesktopWidgets;
 
@@ -18,30 +19,12 @@ internal sealed partial class TaskbarWindow
 {
     private WifiPanel? _wifiPanel;
 
-    private void ToggleWifiPanel()
-    {
-        if (_wifiPanel is not null)
-        {
-            _wifiPanel.Dismiss();
-            return;
-        }
-        var panel = _wifiPanel = new WifiPanel(this);
-        panel.Closed += (_, _) =>
-        {
-            _wifiPanel = null;
-            MemoryTrim.Schedule();
-        };
-        panel.Show();
-        if (!panel.Activate())
-            Native.SetForegroundWindow(new WindowInteropHelper(panel).Handle);
-        panel.Start();
-    }
+    private void ToggleWifiPanel() => CardWindow.OpenOrClose(_wifiPanel, () => new WifiPanel(this), card => _wifiPanel = card)?.Start();
 
-    private sealed class WifiPanel : CardWindow
+    private sealed class WifiPanel : DockCard
     {
         private const double PanelWidth = 300, RowHeight = 46;
         private const int MaxNetworks = 20;
-        private readonly TaskbarWindow _owner;
         private readonly Toggle _switch = new();
         private readonly TextBlock _note = new() { FontSize = 13, Opacity = 0.8, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 6, 4) };
         private readonly StackPanel _denied = new() { Margin = new Thickness(0, 4, 0, 0) };
@@ -57,18 +40,14 @@ internal sealed partial class TaskbarWindow
         private string? _connecting; // and the one being connected to
         private int _pending;
 
-        public WifiPanel(TaskbarWindow owner) : base(owner, () => owner.ScreenRect(owner._network), 1)
+        public WifiPanel(TaskbarWindow owner) : base(owner, owner._network, "Wi-Fi", new Thickness(14, 12, 14, 12))
         {
-            _owner = owner;
-            Title = "Wi-Fi";
-            FontFamily = owner.FontFamily;
-            BodyPadding = new Thickness(14, 12, 14, 12);
             AutomationProperties.SetName(_switch, Strings.NetworkWiFi);
             _switch.Clicked += SwitchRadio;
             var title = new TextBlock { Text = Strings.NetworkWiFi, FontSize = 19, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(_switch, Dock.Right);
-            _denied.Children.Add(Link(Strings.WifiAllow, "ms-settings:privacy-location"));
-            _denied.Children.Add(Link(Strings.WifiWindowsList, "ms-availablenetworks:"));
+            _denied.Children.Add(CardLink(this, Strings.WifiAllow, "ms-settings:privacy-location"));
+            _denied.Children.Add(CardLink(this, Strings.WifiWindowsList, "ms-availablenetworks:"));
             Body = new StackPanel
             {
                 Width = PanelWidth,
@@ -79,7 +58,7 @@ internal sealed partial class TaskbarWindow
                     _denied,
                     new ScrollViewer { Content = _list, MaxHeight = RowHeight * 7.5, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false },
                     CardLine(),
-                    Link(Strings.WifiSettings, "ms-settings:network-wifi"),
+                    CardLink(this, Strings.WifiSettings, "ms-settings:network-wifi"),
                 },
             };
             _note.Text = Strings.WifiSearching;
@@ -203,7 +182,7 @@ internal sealed partial class TaskbarWindow
             await Run(wifi => done = wifi.SetRadio(on));
             _switching = false;
             if (!done)
-                OpenUri("ms-settings:network-wifi"); // not allowed on this PC: Windows' own switch
+                Shell.Open("ms-settings:network-wifi"); // not allowed on this PC: Windows' own switch
             Refresh();
             if (on)
                 _ = Run(wifi => wifi.Scan());
@@ -241,17 +220,6 @@ internal sealed partial class TaskbarWindow
                 _open = null;
             row.Show(row.Network, _open == row.Network.Ssid, false);
             Refresh();
-        }
-
-        private Border Link(string text, string uri)
-        {
-            var link = CardButton(new TextBlock { Text = text, FontSize = 13, Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center }, () =>
-            {
-                OpenUri(uri);
-                Dismiss();
-            });
-            link.Height = 34;
-            return link;
         }
 
         private sealed class NetworkRow : StackPanel
@@ -308,7 +276,7 @@ internal sealed partial class TaskbarWindow
                 // A company's sign-in and the like: Windows asks for what it needs.
                 if (Network is { Connected: false, Profile: null, Security: DockWifi.Security.Other })
                 {
-                    OpenUri("ms-availablenetworks:");
+                    Shell.Open("ms-availablenetworks:");
                     _panel.Dismiss();
                     return;
                 }
@@ -355,39 +323,6 @@ internal sealed partial class TaskbarWindow
                 _open = open;
                 UpdateAction();
             }
-        }
-    }
-
-    /// <summary>An on/off switch in the style of the cards.</summary>
-    private sealed class Toggle : Border
-    {
-        private static readonly Brush OnBrush = App.Brush(0xFF34C759), OffBrush = App.Brush(0x66909090);
-        private readonly Ellipse _knob = new() { Width = 20, Height = 20, Fill = Brushes.White, Margin = new Thickness(3) };
-
-        public bool On { get; private set; }
-        public event Action? Clicked;
-
-        public Toggle()
-        {
-            (Width, Height) = (46, 26);
-            CornerRadius = new CornerRadius(13);
-            VerticalAlignment = VerticalAlignment.Center;
-            Cursor = Cursors.Hand;
-            Child = _knob;
-            Set(false, true);
-            MouseLeftButtonUp += (_, e) =>
-            {
-                e.Handled = true;
-                Clicked?.Invoke();
-            };
-        }
-
-        public void Set(bool on, bool enabled)
-        {
-            On = on;
-            Background = on ? OnBrush : OffBrush;
-            _knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            (IsEnabled, Opacity) = (enabled, enabled ? 1 : 0.4);
         }
     }
 }

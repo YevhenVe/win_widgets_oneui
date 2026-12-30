@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
@@ -11,8 +12,24 @@ namespace DesktopWidgets;
 /// </summary>
 internal sealed class Motion
 {
-    /// <summary>Whether anything moves at all. In the dock's process its own setting counts too.</summary>
-    public static bool On => SystemParameters.ClientAreaAnimation && (!SettingsStore.ReadOnly || SettingsStore.Current.TaskbarAnimation);
+    /// <summary>Whether anything moves at all, in the widgets and in the dock: Windows' own setting and ours.</summary>
+    public static bool On => SystemParameters.ClientAreaAnimation && SettingsStore.Current.TaskbarAnimation;
+
+    /// <summary>Lets the menus, tips and lists fade in, or not: WPF shows those by itself and has to be told.</summary>
+    public static void ApplyToMenus(ResourceDictionary resources)
+    {
+        var fade = On ? PopupAnimation.Fade : PopupAnimation.None;
+        if (resources["Menu.Appears"] is PopupAnimation now && now == fade)
+            return;
+        resources["Menu.Appears"] = fade;
+        foreach (var key in new[] { SystemParameters.MenuPopupAnimationKey, SystemParameters.ToolTipPopupAnimationKey, SystemParameters.ComboBoxPopupAnimationKey })
+        {
+            if (On)
+                resources.Remove(key); // as Windows has it
+            else
+                resources[key] = PopupAnimation.None;
+        }
+    }
 
     // The curves, from 0 to 1
 

@@ -75,7 +75,7 @@
                             </Grid>
                         </w:Plate>
                         <Popup x:Name="PART_Popup" Placement="Right" AllowsTransparency="True"
-                               Focusable="False" PopupAnimation="Fade" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                               Focusable="False" PopupAnimation="{DynamicResource Menu.Appears}" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
                             <w:GlassPopup>
                                 <ItemsPresenter Margin="6" KeyboardNavigation.DirectionalNavigation="Cycle" />
                             </w:GlassPopup>

@@ -13,6 +13,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Path = System.Windows.Shapes.Path;
+using static DesktopWidgets.CardParts;
 
 namespace DesktopWidgets;
 
@@ -117,8 +118,7 @@ internal sealed partial class TaskbarWindow
             DropStart();
         var menu = _startMenu = _readyMenu ?? MakeStart();
         menu.Appear();
-        if (!menu.Activate())
-            Native.SetForegroundWindow(new WindowInteropHelper(menu).Handle);
+        menu.TakeFocus();
         menu.Begin();
     }
 
@@ -145,7 +145,7 @@ internal sealed partial class TaskbarWindow
 
     /// <summary>The frame that stands on a card's upper edge, with a picture in it.</summary>
     private static GlassFrame Frame(double width, double height, double radius, ImageSource? picture, string glyph, string tip, Action click) =>
-        new(width, height, radius, picture, new TextBlock { Text = glyph, FontFamily = Glyphs, FontSize = 38, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, tip, click);
+        new(width, height, radius, picture, Icon(glyph, 38).Do(icon => icon.Foreground = Brushes.White), tip, click);
 
     private sealed class StartMenuPanel : CardWindow
     {
@@ -225,7 +225,7 @@ internal sealed partial class TaskbarWindow
             _scroll.Drop += OnDrop;
 
             Border power = null!;
-            power = Button(new TextBlock { Text = "\uE7E8", FontFamily = Glyphs, FontSize = 19, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, Strings.StartPowerMenu, () => Menu(power, PowerMenu, PlacementMode.Top), 42);
+            power = IconButton("\uE7E8", Strings.StartPowerMenu, () => Menu(power, PowerMenu, PlacementMode.Top), 19);
             power.HorizontalAlignment = HorizontalAlignment.Right;
             power.Margin = new Thickness(0, 6, -8, 0);
 
@@ -453,7 +453,7 @@ internal sealed partial class TaskbarWindow
             try
             {
                 if (app is null)
-                    OpenUri("search-ms:query=" + Uri.EscapeDataString(text));
+                    Shell.Open("search-ms:query=" + Uri.EscapeDataString(text));
                 else if (admin)
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shell:AppsFolder\\" + app.Id) { UseShellExecute = true, Verb = "runas" })?.Dispose();
                 else
@@ -555,7 +555,7 @@ internal sealed partial class TaskbarWindow
             var frame = Frame(104, 104, 34, Avatar.Picture(), "\uE77B", Strings.AvatarTip, () =>
             {
                 Dismiss();
-                OpenUri("ms-settings:yourinfo");
+                Shell.Open("ms-settings:yourinfo");
             });
             frame.MouseRightButtonUp += (_, e) =>
             {
@@ -823,7 +823,7 @@ internal sealed partial class TaskbarWindow
             ShowActivated = false;
             BodyPadding = new Thickness(14, 0, 14, 16);
             Border more = null!;
-            more = Button(new TextBlock { Text = "\uE712", FontFamily = Glyphs, FontSize = 17, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, Strings.PhoneMore, () => More(more), 42);
+            more = IconButton("\uE712", Strings.PhoneMore, () => More(more));
             more.HorizontalAlignment = HorizontalAlignment.Right;
             DockPanel.SetDock(more, Dock.Bottom);
             Body = new DockPanel
@@ -892,7 +892,7 @@ internal sealed partial class TaskbarWindow
             if (link is null)
                 return;
             _menu.Dismiss();
-            OpenUri(link);
+            Shell.Open(link);
         }
 
         private void More(UIElement at) => _menu.MenuFor(at, menu =>

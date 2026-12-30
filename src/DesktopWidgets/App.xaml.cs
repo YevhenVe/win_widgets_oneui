@@ -164,6 +164,7 @@ public partial class App : Application
         if (line is null)
             return;
         SettingsStore.LoadLine(line);
+        Motion.ApplyToMenus(Current.Resources);
         Glass.SettingsChanged();
         taskbar.SettingsChanged();
     }
@@ -172,6 +173,7 @@ public partial class App : Application
     public void SetTaskbar(Action<AppSettings> change)
     {
         change(SettingsStore.Current);
+        Motion.ApplyToMenus(Resources);
         SettingsStore.Save();
     }
 
@@ -319,6 +321,7 @@ public partial class App : Application
         Resources["Menu.Text"] = Brush(dark ? 0xFFF2F2F2 : 0xFF1A1A1A);
         Resources["Menu.DisabledText"] = Brush(dark ? 0xFF7A7A7A : 0xFFA0A0A0);
         Resources["Menu.Separator"] = Brush(dark ? 0xFF424242 : 0xFFE5E5E5);
+        Motion.ApplyToMenus(Resources);
     }
 
     internal static System.Windows.Media.SolidColorBrush Brush(uint argb)

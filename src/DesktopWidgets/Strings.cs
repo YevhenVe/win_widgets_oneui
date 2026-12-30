@@ -259,6 +259,8 @@ public static class Strings
     public static string TrayHintLocked => S();
     public static string TaskbarAnimation => S();
     public static string TaskbarAnimationHint => S();
+    public static string AnimationAll => S();
+    public static string IconAnimationHeader => S();
     public static string DockButtonsHeader => S();
     public static string DockSound => S();
     public static string NetworkWiFi => S();
@@ -420,6 +422,11 @@ public static class Strings
     public static string SoundNone => S();
     public static string SoundSystem => S();
     public static string SoundSettings => S();
+
+    // Input language
+    public static string DockLanguage => S();
+    public static string DockLanguageHint => S();
+    public static string LanguageSettings => S();
 
     // Battery panel
     public static string DockBatteryPercent => S();

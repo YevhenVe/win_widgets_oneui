@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using static DesktopWidgets.CardParts;
 
 namespace DesktopWidgets;
 
@@ -236,7 +237,7 @@ internal sealed partial class TaskbarWindow
                 HotFill = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C)),
                 Click = () => TaskbarApps.Close(window),
                 ToolTip = Strings.TaskbarClose,
-                Child = new TextBlock { Text = "\uE8BB", FontFamily = Glyphs, FontSize = 9, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                Child = Icon("\uE8BB", 9),
             };
             var head = new DockPanel { Height = Head - 4, Margin = new Thickness(0, 0, 0, 4), Children = { cross, _icon, _title } };
             DockPanel.SetDock(cross, Dock.Right);

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using static DesktopWidgets.CardParts;
 
 namespace DesktopWidgets;
 
@@ -21,7 +22,7 @@ internal sealed partial class TaskbarWindow
     {
         _batteryRow.Children.Add(_batteryGlyph);
         _batteryRow.Children.Add(_batteryPercent);
-        return Button(_batteryRow, null, ToggleBatteryPanel);
+        return PlateButton(_batteryRow, null, ToggleBatteryPanel);
     }
 
     private void StartBattery() => _power = new DockBattery(status => Dispatcher.InvokeAsync(() => ShowBattery(status)));
@@ -72,25 +73,11 @@ internal sealed partial class TaskbarWindow
 
     private void ToggleBatteryPanel()
     {
-        if (_batteryPanel is not null)
-        {
-            _batteryPanel.Dismiss();
-            return;
-        }
-        if (_charge is null)
-            return;
-        _batteryPanel = new BatteryPanel(this, DockBattery.Read() ?? _charge);
-        _batteryPanel.Closed += (_, _) =>
-        {
-            _batteryPanel = null;
-            MemoryTrim.Schedule();
-        };
-        _batteryPanel.Show();
-        if (!_batteryPanel.Activate())
-            Native.SetForegroundWindow(new WindowInteropHelper(_batteryPanel).Handle);
+        if (_charge is { } charge)
+            CardWindow.OpenOrClose(_batteryPanel, () => new BatteryPanel(this, DockBattery.Read() ?? charge), card => _batteryPanel = card);
     }
 
-    private sealed class BatteryPanel : CardWindow
+    private sealed class BatteryPanel : DockCard
     {
         private const double PanelWidth = 250;
         private static readonly Brush Green = App.Brush(0xFF34C759), Red = App.Brush(0xFFFF453A);
@@ -101,20 +88,11 @@ internal sealed partial class TaskbarWindow
         private readonly Border _level = new() { CornerRadius = new CornerRadius(5), HorizontalAlignment = HorizontalAlignment.Left };
         private DockBattery.Status _status;
 
-        public BatteryPanel(TaskbarWindow owner, DockBattery.Status status) : base(owner, () => owner.ScreenRect(owner._battery), 1)
+        public BatteryPanel(TaskbarWindow owner, DockBattery.Status status) : base(owner, owner._battery, "Battery", new Thickness(14, 10, 14, 12))
         {
             _status = status;
-            Title = "Battery";
-            FontFamily = owner.FontFamily;
-            BodyPadding = new Thickness(14, 10, 14, 12);
             var rest = new Border { CornerRadius = new CornerRadius(5), Opacity = 0.22 };
             rest.SetBinding(Border.BackgroundProperty, ForegroundOf(rest));
-            var settings = CardButton(new TextBlock { Text = Strings.BatterySettings, FontSize = 13, Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center }, () =>
-            {
-                OpenUri("ms-settings:powersleep");
-                Dismiss();
-            });
-            settings.Height = 34;
             Body = new StackPanel
             {
                 Width = PanelWidth,
@@ -126,7 +104,7 @@ internal sealed partial class TaskbarWindow
                         Children = { new Grid { Children = { _percent, _glyph } }, new Grid { Height = 10, Margin = new Thickness(0, 6, 0, 0), Children = { rest, _level } }, _state, _saver },
                     },
                     CardLine(),
-                    settings,
+                    CardLink(this, Strings.BatterySettings, "ms-settings:powersleep"),
                 },
             };
             Show(status);

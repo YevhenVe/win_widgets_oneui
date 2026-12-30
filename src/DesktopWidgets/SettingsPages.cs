@@ -188,17 +188,7 @@ public sealed partial class SettingsWindow
     }
 
     /// <summary>The Additional clocks tab of Windows' own Date and time window.</summary>
-    private static void OpenWindowsClocks()
-    {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("control.exe", "timedate.cpl,,1") { UseShellExecute = true });
-        }
-        catch (Exception)
-        {
-            // Nothing to open.
-        }
-    }
+    private static void OpenWindowsClocks() => Shell.Open("control.exe", "timedate.cpl,,1");
 
     private UIElement CityRow(WorldCity city, int index)
     {
@@ -322,6 +312,7 @@ public sealed partial class SettingsWindow
         page.Children.Add(Card(
             ButtonRow("\uE721", Strings.TaskbarSearch, () => Settings.DockSearch, (s, on) => s.DockSearch = on),
             ButtonRow("\uE7C4", Strings.TaskbarTaskView, () => Settings.DockTaskView, (s, on) => s.DockTaskView = on),
+            SwitchRow("\uE765", Strings.DockLanguage, Strings.DockLanguageHint, () => Settings.DockLanguage, on => app.SetTaskbar(s => s.DockLanguage = on)),
             ButtonRow("\uE767", Strings.DockSound, () => Settings.DockSound, (s, on) => s.DockSound = on),
             ButtonRow("\uE701", Strings.NetworkWiFi, () => Settings.DockNetwork, (s, on) => s.DockNetwork = on),
             SwitchRow("\uE83F", Strings.DockBattery, DesktopWidgets.DockBattery.Read() is null ? Strings.DockBatteryHint : null, () => Settings.DockBattery, on => app.SetTaskbar(s => s.DockBattery = on)),
@@ -332,9 +323,11 @@ public sealed partial class SettingsWindow
         page.Children.Add(Card(SwitchRow("\uE72E", Strings.DockLocked, Strings.DockLockedHint, () => Settings.DockLocked, on => app.SetTaskbar(s => s.DockLocked = on))));
 
         page.Children.Add(Header(Strings.TaskbarAnimation));
+        page.Children.Add(Card(SwitchRow("\uE945", Strings.AnimationAll, Strings.TaskbarAnimationHint, () => Settings.TaskbarAnimation, on => app.SetTaskbar(s => s.TaskbarAnimation = on))));
+
+        page.Children.Add(Header(Strings.IconAnimationHeader));
         page.Children.Add(Card(
-            SwitchRow("\uE945", Strings.TaskbarAnimation, Strings.TaskbarAnimationHint, () => Settings.TaskbarAnimation, on => app.SetTaskbar(s => s.TaskbarAnimation = on)),
-            SliderRow(null, Strings.TaskbarLift, Strings.TaskbarLiftHint, 0, TaskbarWindow.MaxLift, () => Settings.TaskbarLift, v => app.SetTaskbar(s => s.TaskbarLift = v), enabled: () => Settings.TaskbarAnimation),
+            SliderRow("\uE74A", Strings.TaskbarLift, Strings.TaskbarLiftHint, 0, TaskbarWindow.MaxLift, () => Settings.TaskbarLift, v => app.SetTaskbar(s => s.TaskbarLift = v), enabled: () => Settings.TaskbarAnimation),
             SliderRow(null, Strings.TaskbarFps, Strings.TaskbarFpsHint, 0, TaskbarWindow.MaxFps, () => Settings.TaskbarFps, v => app.SetTaskbar(s => s.TaskbarFps = v), enabled: () => Settings.TaskbarAnimation)));
 
         bool Custom() => Settings.PlateColor == PlateColor.Custom;

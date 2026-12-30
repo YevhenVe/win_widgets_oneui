@@ -59,6 +59,7 @@ Turn it on in the settings under **Taskbar**. The Windows taskbar is hidden whil
 - The hidden Windows taskbar moves to the dock's side, so Start opens there. This needs a version of Windows with **Settings > Personalization > Taskbar > Taskbar location**; on others Start stays at the bottom. Your own choice comes back when the dock is turned off.
 - Right-click the dock for Task Manager, **Lock icons**, the side of the screen and the settings; right-click an app to pin or unpin it or close its windows.
 - Click the sound icon for the volume of everything and of each program and to choose the output, the Wi-Fi icon to switch it and pick a network, the battery icon for the charge.
+- Click the input language (ENG, УКР…) to choose another of those set in Windows. It is there with more than one language only.
 - Windows lists the Wi-Fi networks only for programs that may know your location: turn on **Let desktop apps access your location** in its privacy settings if the list is empty. That setting is for all desktop apps.
 - The side of the screen, the place along it, size, distance from the edge, window previews, which buttons are shown, the background of the icons and the animation are in the settings. A higher frame rate looks smoother and costs more CPU.
 - The glass follows what moves behind it at the rate set under **Appearance**. Meanwhile the dock may be missing from a screenshot or flicker in a screen recording.
@@ -131,9 +132,9 @@ Don't add `EnableCompressionInSingleFile`: the compressed assemblies get unpacke
 | `SettingsWindow.cs`, `SettingsPages.cs`, `SettingsControls.xaml` | Settings window |
 | `CardWindow.cs`, `CalendarWindow.cs` | Card that grows out of what was clicked; the calendar |
 | `TaskbarHost.cs`, `TaskbarWindow.cs`, `TaskbarTray.cs`, `TaskbarApps.cs`, `TaskbarPreview.cs`, `TaskbarStart.cs`, `TaskbarCover.cs`, `TaskbarDrop.cs` | Own taskbar: its process, the dock, notification icons, apps, window previews, the menu on Start, making way for maximized windows, dropped files |
-| `Glass.cs`, `GlassPopup.cs`, `GlassFrame.cs`, `Plate.cs`, `Motion.cs`, `Menus.cs` | The shared parts: the glass everything is made of, the same for menus and tooltips and for picture frames, the plate under the mouse, all animation, menus |
+| `Glass.cs`, `GlassPopup.cs`, `GlassFrame.cs`, `Plate.cs`, `Motion.cs`, `Menus.cs`, `CardParts.cs`, `DockCard.cs`, `Toggle.cs` | The shared parts: the glass everything is made of, the same for menus and tooltips and for picture frames, the plate under the mouse, all animation, menus, the buttons and lines of cards, the base of the dock's cards, the switch |
 | `StartMenu.cs`, `StartApps.cs`, `PhoneCard.cs`, `Avatar.cs` | The dock's Start menu: its cards, the installed apps, the phone from Phone Link, the user's picture |
-| `TaskbarSound.cs`, `TaskbarWifi.cs`, `TaskbarBattery.cs` with `DockSound.cs`, `DockWifi.cs`, `DockBattery.cs` | Its sound, Wi-Fi and battery panels, and what they read from Windows |
+| `TaskbarSound.cs`, `TaskbarWifi.cs`, `TaskbarBattery.cs`, `TaskbarLanguage.cs` with `DockSound.cs`, `DockWifi.cs`, `DockBattery.cs`, `DockLanguage.cs` | Its sound, Wi-Fi and battery panels, the input language, and what they read from Windows |
 | `LiquidGlass.cs`, `GpuGlass.cs`, `LiveBackdrop.cs` | The glass, the same on the graphics card, and following what is behind it |
 | `WorldClock.cs` | Time in other cities |
 | `TrayArea.cs`, `DockSpace.cs`, `WindowsTaskbar.cs`, `WindowsSide.cs` | Receiving notification icons, room for maximized windows, hiding the Windows taskbar and moving it to the dock's side |

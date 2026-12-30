@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using static DesktopWidgets.CardParts;
 
 namespace DesktopWidgets;
 
@@ -17,35 +18,19 @@ internal sealed partial class TaskbarWindow
 
     private void ToggleStartPanel()
     {
-        if (_startPanel is not null)
-        {
-            _startPanel.Dismiss();
-            return;
-        }
         ClosePreview();
-        _startPanel = new StartPanel(this);
-        _startPanel.Closed += (_, _) =>
-        {
-            _startPanel = null;
-            MemoryTrim.Schedule();
-        };
-        _startPanel.Show();
-        if (!_startPanel.Activate())
-            Native.SetForegroundWindow(new WindowInteropHelper(_startPanel).Handle);
+        CardWindow.OpenOrClose(_startPanel, () => new StartPanel(this), card => _startPanel = card);
     }
 
-    private sealed class StartPanel : CardWindow
+    private sealed class StartPanel : DockCard
     {
         private readonly StackPanel _power = new() { Visibility = Visibility.Collapsed };
         private readonly TextBlock _arrow = new() { Text = "\uE70D", FontFamily = Glyphs, FontSize = 10, VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new Point(0.5, 0.5) };
 
-        public StartPanel(TaskbarWindow owner) : base(owner, () => owner.ScreenRect(owner._start), 1)
+        public StartPanel(TaskbarWindow owner) : base(owner, owner._start, "Start menu tools", new Thickness(8))
         {
-            Title = "Start menu tools";
-            FontFamily = owner.FontFamily;
-            BodyPadding = new Thickness(8);
             var list = new StackPanel { MinWidth = 230 };
-            void Add(string text, Action run) => list.Children.Add(Entry(text, run));
+            void Add(string text, Action run) => list.Children.Add(CardEntry(this, text, run, EntryHeight));
 
             Add(Strings.StartApps, () => Run("ms-settings:appsfeatures"));
             var mobility = Path.Combine(Environment.SystemDirectory, "mblctr.exe");
@@ -68,18 +53,18 @@ internal sealed partial class TaskbarWindow
             Add(Strings.StartRun, () => Keys(VK_LWIN, 'R'));
             list.Children.Add(CardLine());
 
-            var head = new DockPanel { Margin = new Thickness(10, 0, 10, 0), Children = { _arrow, Label(Strings.StartShutDown) } };
+            var head = new DockPanel { Margin = new Thickness(10, 0, 10, 0), Children = { _arrow, CardLabel(Strings.StartShutDown) } };
             DockPanel.SetDock(_arrow, Dock.Right);
             var turn = new RotateTransform();
             _arrow.RenderTransform = turn;
             var open = CardButton(head, () => Unfold(_power, share => turn.Angle = 180 * share));
-            open.Height = RowHeight;
+            open.Height = EntryHeight;
             list.Children.Add(open);
             list.Children.Add(_power);
             foreach (var (text, run) in PowerItems())
-                _power.Children.Add(Entry(text, run, 26));
+                _power.Children.Add(CardEntry(this, text, run, EntryHeight, 26));
             Add(Strings.StartDesktop, () => Keys(VK_LWIN, 'D'));
-            Spare = _power.Children.Count * RowHeight;
+            Spare = _power.Children.Count * EntryHeight;
             Body = list;
         }
 
@@ -101,23 +86,7 @@ internal sealed partial class TaskbarWindow
         [DllImport("user32.dll")]
         private static extern bool LockWorkStation();
 
-        private const double RowHeight = 30;
-
-        private static TextBlock Label(string text) => new() { Text = text, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
-
-        /// <summary>A line that closes the panel and then does its thing.</summary>
-        private Border Entry(string text, Action run, double indent = 10)
-        {
-            var label = Label(text);
-            label.Margin = new Thickness(indent, 0, 10, 0);
-            var entry = CardButton(label, () =>
-            {
-                Dismiss();
-                run();
-            });
-            entry.Height = RowHeight;
-            return entry;
-        }
+        private const double EntryHeight = 30; // it has many
 
         private static bool Run(string file, string arguments = "", bool admin = false)
         {

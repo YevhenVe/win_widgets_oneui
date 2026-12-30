@@ -133,7 +133,7 @@ public sealed class AppSettings
     public DockAlign DockAlign { get; set; } // its place along that side
     public bool DockPreviews { get; set; } = true; // small live pictures of an app's windows under the mouse, see TaskbarPreview.cs
     public bool DockLocked { get; set; } // icons can't be dragged
-    public bool TaskbarAnimation { get; set; } = true; // icons rise under the mouse and slide to a new place, the dock slides away
+    public bool TaskbarAnimation { get; set; } = true; // all of it, in the widgets too; the name is from when it was only the dock's icons
     public int TaskbarLift { get; set; } = 8; // how far they rise, 0 .. TaskbarWindow.MaxLift
     public int TaskbarFps { get; set; } = 60; // of those animations; 0: they jump without moving
     public bool DockSearch { get; set; } = true; // the dock's buttons
@@ -142,6 +142,7 @@ public sealed class AppSettings
     public bool DockNetwork { get; set; } = true;
     public bool DockBattery { get; set; } = true; // only with a battery
     public bool DockBatteryPercent { get; set; } // next to its icon
+    public bool DockLanguage { get; set; } = true; // only with more than one input language
     public bool DockQuickSettings { get; set; } = true;
     public bool DockNotifications { get; set; } = true;
     public PlateColor PlateColor { get; set; } = PlateColor.White; // the squircle under each dock icon

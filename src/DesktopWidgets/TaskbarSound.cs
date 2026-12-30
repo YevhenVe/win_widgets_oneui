@@ -9,6 +9,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using static DesktopWidgets.CardParts;
 
 namespace DesktopWidgets;
 
@@ -22,7 +23,7 @@ internal sealed partial class TaskbarWindow
 
     private Border SoundButton()
     {
-        var button = Glyph("\uE74F", Strings.DockSound, ToggleSoundPanel);
+        var button = IconButton("\uE74F", Strings.DockSound, ToggleSoundPanel);
         button.MouseWheel += (_, e) =>
         {
             e.Handled = true;
@@ -90,31 +91,14 @@ internal sealed partial class TaskbarWindow
             _audio?.SetMuted(false);
     }
 
-    private void ToggleSoundPanel()
-    {
-        if (_soundPanel is not null)
-        {
-            _soundPanel.Dismiss();
-            return;
-        }
-        _soundPanel = new SoundPanel(this);
-        _soundPanel.Closed += (_, _) =>
-        {
-            _soundPanel = null;
-            MemoryTrim.Schedule();
-        };
-        _soundPanel.Show();
-        if (!_soundPanel.Activate())
-            Native.SetForegroundWindow(new WindowInteropHelper(_soundPanel).Handle);
-    }
+    private void ToggleSoundPanel() => CardWindow.OpenOrClose(_soundPanel, () => new SoundPanel(this), card => _soundPanel = card);
 
-    private sealed class SoundPanel : CardWindow
+    private sealed class SoundPanel : DockCard
     {
         private const double PanelWidth = 300;
         private const int MaxPrograms = 8;
-        private readonly TaskbarWindow _owner;
         private readonly TextBlock _device = new() { FontSize = 13, Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 0, 4, 6) };
-        private readonly TextBlock _glyph = new() { FontFamily = Glyphs, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _glyph = Icon("", 20);
         private readonly VolumeSlider _slider = new(10, 20);
         private readonly TextBlock _percent = PercentText(15);
         private readonly Grid _master;
@@ -123,24 +107,14 @@ internal sealed partial class TaskbarWindow
         private List<ProgramRow> _rows = new();
         private List<DockSound.Output> _known = new();
 
-        public SoundPanel(TaskbarWindow owner) : base(owner, () => owner.ScreenRect(owner._sound), 1)
+        public SoundPanel(TaskbarWindow owner) : base(owner, owner._sound, "Sound", new Thickness(14, 14, 14, 12))
         {
-            _owner = owner;
-            Title = "Sound";
-            FontFamily = owner.FontFamily;
-            BodyPadding = new Thickness(14, 14, 14, 12);
             AutomationProperties.SetName(_slider, Strings.DockSound);
             _slider.Changed += v => owner.ChangeVolume(v, owner._audio?.Read()?.Muted == true);
             var mute = CardButton(_glyph, ToggleMute);
             mute.ToolTip = Strings.SoundMute;
             _master = Line(mute, _slider, _percent, 44);
-            var settings = CardButton(new TextBlock { Text = Strings.SoundSettings, FontSize = 13, Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center }, () =>
-            {
-                OpenUri("ms-settings:sound");
-                Dismiss();
-            });
-            settings.Height = 34;
-            Body = new StackPanel { Width = PanelWidth, Children = { _device, _master, _programs, _outputs, CardLine(), settings } };
+            Body = new StackPanel { Width = PanelWidth, Children = { _device, _master, _programs, _outputs, CardLine(), CardLink(this, Strings.SoundSettings, "ms-settings:sound") } };
 
             KeyDown += (_, e) =>
             {
@@ -162,8 +136,8 @@ internal sealed partial class TaskbarWindow
 
         private void ToggleMute()
         {
-            if (_owner._audio?.Read() is { } level)
-                _owner._audio.SetMuted(!level.Muted);
+            if (Owning._audio?.Read() is { } level)
+                Owning._audio.SetMuted(!level.Muted);
         }
 
         public void ShowLevel(DockSound.Level? level)
@@ -179,10 +153,10 @@ internal sealed partial class TaskbarWindow
 
         public void Refresh()
         {
-            ShowLevel(_owner._audio?.Read());
+            ShowLevel(Owning._audio?.Read());
             if (_rows.Exists(r => r.Slider.IsMouseCaptured))
                 return; // rows must not move under the mouse
-            var programs = (_owner._audio?.Programs() ?? new()).Take(MaxPrograms).ToList();
+            var programs = (Owning._audio?.Programs() ?? new()).Take(MaxPrograms).ToList();
             // One that stops playing keeps its place while the panel is open.
             var order = _rows.Select(r => r.Program.Key).ToList();
             programs = programs.OrderBy(p => p.Key.Length == 0).ThenBy(p => order.IndexOf(p.Key) is >= 0 and var i ? i : int.MaxValue).ToList();
@@ -197,7 +171,7 @@ internal sealed partial class TaskbarWindow
             foreach (var (row, program) in _rows.Zip(programs))
                 row.Show(program);
 
-            var outputs = _owner._audio?.Outputs() ?? new();
+            var outputs = Owning._audio?.Outputs() ?? new();
             if (outputs.SequenceEqual(_known))
                 return;
             _known = outputs;
@@ -209,20 +183,12 @@ internal sealed partial class TaskbarWindow
                 _outputs.Children.Add(OutputRow(output));
         }
 
-        private Border OutputRow(DockSound.Output output)
+        private static Border OutputRow(DockSound.Output output) => CardChoice(output.Name, output.Current, () =>
         {
-            var check = new TextBlock { Text = output.Current ? "\uE73E" : "", FontFamily = Glyphs, FontSize = 13, Width = 28, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            var name = new TextBlock { Text = output.Name, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontWeight = output.Current ? FontWeights.SemiBold : FontWeights.Normal };
-            DockPanel.SetDock(check, Dock.Left);
-            var row = CardButton(new DockPanel { Children = { check, name }, Margin = new Thickness(4, 0, 8, 0) }, () =>
-            {
-                // Windows tells when it has switched, which redraws the list. Should this way stop working, its own page still does.
-                if (!output.Current && !DockSound.Use(output))
-                    OpenUri("ms-settings:sound");
-            });
-            row.Height = 34;
-            return row;
-        }
+            // Windows tells when it has switched, which redraws the list. Should this way stop working, its own page still does.
+            if (!output.Current && !DockSound.Use(output))
+                Shell.Open("ms-settings:sound");
+        });
 
         private static TextBlock PercentText(double size) => new() { FontSize = size, Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
 
@@ -254,7 +220,7 @@ internal sealed partial class TaskbarWindow
                 Program = program;
                 var (name, image) = program.Key.Length == 0 ? (Strings.SoundSystem, null) : TaskbarApps.Look(program.Key, program.Process);
                 _icon = image is null
-                    ? new TextBlock { Text = program.Key.Length == 0 ? "\uE770" : "\uE8D6", FontFamily = Glyphs, FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                    ? Icon(program.Key.Length == 0 ? "\uE770" : "\uE8D6", 18)
                     : new Image { Source = image, Width = 22, Height = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 RenderOptions.SetBitmapScalingMode(_icon, BitmapScalingMode.HighQuality);
                 var mute = CardButton(_icon, () => Change(Program.Volume, !Program.Muted));
@@ -283,40 +249,6 @@ internal sealed partial class TaskbarWindow
                 _percent.Text = program.Muted ? "" : Percent(program.Volume);
                 Slider.Show(program.Volume, program.Muted);
             }
-        }
-    }
-
-    // For the panels
-
-    private static Rectangle CardLine()
-    {
-        var line = new Rectangle { Height = 1, Opacity = 0.18, Margin = new Thickness(4, 7, 4, 7) };
-        line.SetBinding(Shape.FillProperty, ForegroundOf(line));
-        return line;
-    }
-
-    private static Plate CardButton(UIElement content, Action click)
-    {
-        var button = Button(content, null, click);
-        button.MinHeight = 0;
-        return button;
-    }
-
-    private static System.Windows.Data.Binding ForegroundOf(DependencyObject element) => new()
-    {
-        Path = new PropertyPath(System.Windows.Documents.TextElement.ForegroundProperty),
-        Source = element,
-    };
-
-    private static void OpenUri(string uri)
-    {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception)
-        {
-            // Nothing to open it with.
         }
     }
 }

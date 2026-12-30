@@ -102,14 +102,7 @@ public static class About
         link.MouseLeave += (_, _) => link.TextDecorations = null;
         link.RequestNavigate += (_, e) =>
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
-            }
-            catch (Exception)
-            {
-                // No browser: nothing to do.
-            }
+            Shell.Open(e.Uri.AbsoluteUri);
             e.Handled = true;
         };
         return link;

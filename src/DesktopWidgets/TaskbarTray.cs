@@ -242,38 +242,26 @@ internal sealed partial class TaskbarWindow
 
     private void ToggleTrayPanel()
     {
-        if (_panel is not null)
-        {
-            _panel.Dismiss();
-            return;
-        }
-        if (DateTime.UtcNow - _panelClosed < TimeSpan.FromMilliseconds(250))
+        if (_panel is null && DateTime.UtcNow - _panelClosed < TimeSpan.FromMilliseconds(250))
             return; // this very click has just closed it
-        _panel = new TrayPanel(this);
-        _panel.Closed += (_, _) =>
+        CardWindow.OpenOrClose(_panel, () => new TrayPanel(this), card =>
         {
-            (_panel, _panelClosed) = (null, DateTime.UtcNow);
-            MemoryTrim.Schedule();
-        };
-        UpdateTray();
-        _panel.Show();
-        if (!_panel.Activate())
-            Native.SetForegroundWindow(new WindowInteropHelper(_panel).Handle);
+            _panel = card;
+            if (card is null)
+                _panelClosed = DateTime.UtcNow;
+            else
+                UpdateTray(); // fills it
+        });
     }
 
-    private sealed class TrayPanel : CardWindow
+    private sealed class TrayPanel : DockCard
     {
         private const double CellSize = 40;
         private const int Columns = 6;
-        private readonly TaskbarWindow _owner;
         private readonly WrapPanel _icons = new() { MaxWidth = Columns * CellSize, Margin = new Thickness(0, 0, 0, 8), HorizontalAlignment = HorizontalAlignment.Center };
 
-        public TrayPanel(TaskbarWindow owner) : base(owner, () => owner.ScreenRect(owner._arrow), 1)
+        public TrayPanel(TaskbarWindow owner) : base(owner, owner._arrow, "Hidden icons", new Thickness(12))
         {
-            _owner = owner;
-            Title = "Hidden icons";
-            FontFamily = owner.FontFamily;
-            BodyPadding = new Thickness(12);
             Body = new StackPanel
             {
                 MinWidth = 180,
@@ -286,11 +274,11 @@ internal sealed partial class TaskbarWindow
         }
 
         // Dragging an icon to the dock takes the focus away.
-        protected override bool StaysOpen => _owner._trayDrag is not null;
+        protected override bool StaysOpen => Owning._trayDrag is not null;
 
         public void Fill(List<TrayItem> items)
         {
-            _owner.Fill(_icons, items, CellSize, 1, (FrameworkElement)Content);
+            Owning.Fill(_icons, items, CellSize, 1, (FrameworkElement)Content);
             // Icons in the dock move the arrow, even when the panel keeps its size.
             Dispatcher.InvokeAsync(Reposition, DispatcherPriority.Loaded);
         }

@@ -285,17 +285,7 @@ public static class Updater
         return joined.Length <= max ? joined : joined[..max].TrimEnd() + "…";
     }
 
-    public static void OpenReleases()
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(About.RepoUrl + "/releases/latest") { UseShellExecute = true });
-        }
-        catch (Exception)
-        {
-            // No browser: nothing to do.
-        }
-    }
+    public static void OpenReleases() => Shell.Open(About.RepoUrl + "/releases/latest");
 
     private static void Message(string text, MessageBoxImage icon) =>
         MessageBox.Show(text, "PillsWidgets", MessageBoxButton.OK, icon);

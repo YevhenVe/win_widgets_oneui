@@ -58,23 +58,7 @@ public sealed class ClockWidget : WidgetWindow
     }
 
     /// <summary>Toggles the month view. The clock takes no focus, so an open calendar stays open until closed here.</summary>
-    protected override void OnClick()
-    {
-        if (_calendar is not null)
-        {
-            _calendar.Dismiss();
-            return;
-        }
-        _calendar = new CalendarWindow(this);
-        _calendar.Closed += (_, _) =>
-        {
-            _calendar = null;
-            MemoryTrim.Schedule();
-        };
-        _calendar.Show();
-        if (!_calendar.Activate())
-            Native.SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(_calendar).Handle);
-    }
+    protected override void OnClick() => CardWindow.OpenOrClose(_calendar, () => new CalendarWindow(this), card => _calendar = card);
 
     internal double TextSize
     {

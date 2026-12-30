@@ -211,6 +211,36 @@ internal abstract partial class CardWindow : Window
 
     private void CloseOnce() => Dismiss();
 
+    /// <summary>
+    /// What a click on the button of a card does: opens it, or closes the one that is open. <paramref name="keep"/> notes
+    /// the open one, and null once it is gone.
+    /// </summary>
+    public static T? OpenOrClose<T>(T? open, Func<T> create, Action<T?> keep) where T : CardWindow
+    {
+        if (open is not null)
+        {
+            open.Dismiss();
+            return null;
+        }
+        var card = create();
+        keep(card);
+        card.Closed += (_, _) =>
+        {
+            keep(null);
+            MemoryTrim.Schedule();
+        };
+        card.Show();
+        card.TakeFocus();
+        return card;
+    }
+
+    /// <summary>So that it closes when it loses it again.</summary>
+    protected internal void TakeFocus()
+    {
+        if (!Activate())
+            Native.SetForegroundWindow(new WindowInteropHelper(this).Handle);
+    }
+
     /// <summary>Closes the card, folding it back into where it came from first when animations are on.</summary>
     public void Dismiss()
     {

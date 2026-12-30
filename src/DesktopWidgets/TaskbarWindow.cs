@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using static DesktopWidgets.CardParts;
 
 namespace DesktopWidgets;
 
@@ -28,7 +29,6 @@ internal sealed partial class TaskbarWindow : Window
     private const double Shadow = 20;   // transparent room on its inner side for the drop shadow
     private const double Cell = 48, Plate = 40;
     public const int MaxLift = 40, MaxFps = Motion.MaxFps;
-    private static readonly FontFamily Glyphs = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     private readonly Grid _bar = new();
     private readonly TranslateTransform _slide = new();
@@ -52,7 +52,7 @@ internal sealed partial class TaskbarWindow : Window
     private IntPtr _hwnd;
     private readonly ScaleTransform _size = new(1, 1), _fit = new(1, 1);
     private readonly Dictionary<string, AppButton> _buttons = new();
-    private readonly Border _start, _arrow, _search, _taskView, _sound, _battery, _network, _quickSettings, _notifications;
+    private readonly Border _start, _arrow, _search, _taskView, _sound, _battery, _network, _language, _quickSettings, _notifications;
     private readonly DockNetwork _connection;
     private readonly DockSpace _space;
     private long _spaceSeen; // when it was last checked
@@ -79,8 +79,8 @@ internal sealed partial class TaskbarWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
 
-        _search = Glyph("\uE721", Strings.TaskbarSearch, () => Keys(VK_LWIN, 'S'));
-        _taskView = Glyph("\uE7C4", Strings.TaskbarTaskView, () => Keys(VK_LWIN, VK_TAB));
+        _search = IconButton("\uE721", Strings.TaskbarSearch, () => Keys(VK_LWIN, 'S'));
+        _taskView = IconButton("\uE7C4", Strings.TaskbarTaskView, () => Keys(VK_LWIN, VK_TAB));
         _start = StartButton();
         _start.MouseRightButtonUp += (_, e) =>
         {
@@ -91,8 +91,8 @@ internal sealed partial class TaskbarWindow : Window
         _clockText.Children.Add(_time);
         _clockText.Children.Add(_date);
         _clockFit = new Viewbox { Child = _clockText, StretchDirection = StretchDirection.DownOnly };
-        _clock = Button(_clockFit, null, ToggleCalendar);
-        _arrow = Glyph("\uE70E", Strings.TaskbarTray, ToggleTrayPanel);
+        _clock = PlateButton(_clockFit, null, ToggleCalendar);
+        _arrow = IconButton("\uE70E", Strings.TaskbarTray, ToggleTrayPanel);
         _arrow.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
@@ -100,10 +100,11 @@ internal sealed partial class TaskbarWindow : Window
         };
         _sound = SoundButton();
         _battery = BatteryButton();
-        _network = Glyph("\uE701", Strings.NetworkWiFi, ToggleWifiPanel);
-        _quickSettings = Glyph("\uE9E9", Strings.TaskbarQuickSettings, () => Keys(VK_LWIN, 'A'));
-        _notifications = Glyph("\uEA8F", Strings.TaskbarNotifications, () => Keys(VK_LWIN, 'N'));
-        _right = Row(_arrow, _tray, _sound, _network, _battery, _quickSettings, _notifications, _clock);
+        _network = IconButton("\uE701", Strings.NetworkWiFi, ToggleWifiPanel);
+        _language = LanguageButton();
+        _quickSettings = IconButton("\uE9E9", Strings.TaskbarQuickSettings, () => Keys(VK_LWIN, 'A'));
+        _notifications = IconButton("\uEA8F", Strings.TaskbarNotifications, () => Keys(VK_LWIN, 'N'));
+        _right = Row(_arrow, _tray, _language, _sound, _network, _battery, _quickSettings, _notifications, _clock);
         ShowButtons();
         StartSound();
         StartBattery();
@@ -193,6 +194,7 @@ internal sealed partial class TaskbarWindow : Window
             _connection.Dispose();
             StopSound();
             StopBattery();
+            StopLanguage();
             _wifiPanel?.Close();
             _space.Dispose();
             WindowsTaskbar.Restore();
@@ -223,6 +225,7 @@ internal sealed partial class TaskbarWindow : Window
         foreach (var (from, to) in new (uint, uint)[] { (0x0003, 0x0003), (0x0016, 0x0017), (0x8000, 0x8003), (0x8017, 0x8018) })
             _hooks.Add(Native.SetWinEventHook(from, to, IntPtr.Zero, _onWindowEvent, 0, 0, Native.WINEVENT_OUTOFCONTEXT));
         FollowFront();
+        StartLanguage();
         Place();
         RefreshApps();
         UpdateLook();
@@ -493,6 +496,7 @@ internal sealed partial class TaskbarWindow : Window
         if (!SettingsStore.Current.DockPreviews)
             ClosePreview();
         UpdateClock();
+        UpdateLanguage();
         ShowButtons();
         UpdateTray();
         Place();
@@ -555,6 +559,7 @@ internal sealed partial class TaskbarWindow : Window
     private void Tick()
     {
         UpdateClock();
+        UpdateLanguage();
         KeepPlace();
         if (Environment.TickCount64 - _spaceSeen >= 1000)
         {
@@ -584,17 +589,7 @@ internal sealed partial class TaskbarWindow : Window
             _tick.Interval = pace;
     }
 
-    private static void OpenTaskManager()
-    {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("taskmgr.exe") { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception)
-        {
-            // Declined, or blocked on this PC.
-        }
-    }
+    private static void OpenTaskManager() => Shell.Open("taskmgr.exe");
 
     private void ToggleLocked()
     {
@@ -808,7 +803,7 @@ internal sealed partial class TaskbarWindow : Window
             RenderTransform = _move;
             Background = Brushes.Transparent; // the whole cell takes the mouse, and it stays put while the icon rises
             RenderOptions.SetBitmapScalingMode(_icon, BitmapScalingMode.HighQuality);
-            _mark.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding { Path = new PropertyPath(TextElement.ForegroundProperty), Source = owner._dock });
+            _mark.SetBinding(Shape.FillProperty, ForegroundOf(owner._dock));
             Children.Add(_face = new Grid { Width = Plate, Height = Plate, RenderTransform = _lift, Children = { _plate, _icon } });
             Children.Add(_mark);
             Turn();
@@ -948,7 +943,7 @@ internal sealed partial class TaskbarWindow : Window
         var settings = SettingsStore.Current;
         foreach (var (button, on) in new[]
         {
-            (_search, settings.DockSearch), (_taskView, settings.DockTaskView), (_sound, settings.DockSound), (_battery, settings.DockBattery && _charge is not null), (_network, settings.DockNetwork),
+            (_search, settings.DockSearch), (_taskView, settings.DockTaskView), (_sound, settings.DockSound), (_battery, settings.DockBattery && _charge is not null), (_network, settings.DockNetwork), (_language, _languageOn),
             (_quickSettings, settings.DockQuickSettings), (_notifications, settings.DockNotifications),
         })
             button.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
@@ -968,38 +963,16 @@ internal sealed partial class TaskbarWindow : Window
     /// <summary>Windows' list of Wi-Fi networks.</summary>
     private static void OpenNetworks()
     {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-availablenetworks:") { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception)
-        {
+        if (!Shell.Open("ms-availablenetworks:"))
             Keys(VK_LWIN, 'A');
-        }
     }
 
-    private Border StartButton() => Button(new Path
+    private Border StartButton() => PlateButton(new Path
     {
         Data = Geometry.Parse("M0,0 H8 V8 H0 Z M9.5,0 H17.5 V8 H9.5 Z M0,9.5 H8 V17.5 H0 Z M9.5,9.5 H17.5 V17.5 H9.5 Z"),
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
-    }.Do(path => path.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding
-    {
-        Path = new PropertyPath(TextElement.ForegroundProperty),
-        RelativeSource = System.Windows.Data.RelativeSource.Self,
-    })), Strings.TaskbarStart, ToggleStart, 42);
-
-    private static Border Glyph(string glyph, string tip, Action click) => Button(new TextBlock
-    {
-        Text = glyph,
-        FontFamily = Glyphs,
-        FontSize = 17,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-    }, tip, click, 42);
-
-    private static Plate Button(UIElement content, string? tip, Action click, double width = double.NaN) =>
-        new() { Child = content, Width = width, MaxHeight = 42, MinHeight = 34, ToolTip = tip, Click = click };
+    }.Do(path => path.SetBinding(Shape.FillProperty, ForegroundOf(path))), Strings.TaskbarStart, ToggleStart, 42);
 
     private void ShowMenu(Action<ContextMenu> fill)
     {
@@ -1032,23 +1005,7 @@ internal sealed partial class TaskbarWindow : Window
             _date.Text = date;
     }
 
-    private void ToggleCalendar()
-    {
-        if (_calendar is not null)
-        {
-            _calendar.Dismiss();
-            return;
-        }
-        _calendar = new CalendarWindow(this, () => ScreenRect(_clock), 1);
-        _calendar.Closed += (_, _) =>
-        {
-            _calendar = null;
-            MemoryTrim.Schedule();
-        };
-        _calendar.Show();
-        if (!_calendar.Activate())
-            Native.SetForegroundWindow(new WindowInteropHelper(_calendar).Handle);
-    }
+    private void ToggleCalendar() => CardWindow.OpenOrClose(_calendar, () => new CalendarWindow(this, () => ScreenRect(_clock), 1), card => _calendar = card);
 
     [DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int process);
