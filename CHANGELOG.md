@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0 — 2026-12-30
+
+### Added
+- Own taskbar: the input language, such as ENG or УКР, is shown beside the notification icons. Click it to choose another from the languages set in Windows; ones you add or remove there follow by themselves. With one language only it is not shown, and it can be turned off in the settings.
+
+### Changed
+- The animation switch in the settings now says what it does, and does it everywhere: it turns all animations on or off, now also those of the widgets. How high and how smoothly the taskbar's icons rise is in a part of its own below it.
+
 ## 1.6.2 — 2026-12-29
 
 ### Performance
