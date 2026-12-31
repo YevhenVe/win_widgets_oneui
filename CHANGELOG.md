@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.1 — 2026-12-31
+
+### Fixed
+- The cards of the taskbar and the calendar of the clock trembled as they opened: they grew a little too large and crept back, with the thin line around them flickering, and then their shadow appeared all at once. Now they stop at their size, the line stays sharp and the shadow fades in.
+- Own taskbar: it leaves its other work, such as looking through the open windows and tidying its memory, until a card has opened or closed, as it already did for Start.
+
 ## 1.7.0 — 2026-12-30
 
 ### Added
