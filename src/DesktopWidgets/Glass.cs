@@ -152,6 +152,16 @@ internal class Glass : Grid
     /// <summary>For a glass that had a window in <see cref="Resting"/>, when that closes.</summary>
     public void Close() => _pane.Close();
 
+    /// <summary>How much of its shadow there is, 0 to 1, for one that comes in gently.</summary>
+    public double ShadowShare
+    {
+        set
+        {
+            if (_shadow is not null)
+                _shadow.Opacity = value;
+        }
+    }
+
     /// <summary>The text colour on it, which what lies on it inherits.</summary>
     public Brush Text { get; private set; } = LightText;
 

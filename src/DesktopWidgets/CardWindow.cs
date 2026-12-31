@@ -40,10 +40,11 @@ internal abstract partial class CardWindow : Window
     private LiquidGlass.Source? _behind;
     private bool _rendered;
 
-    // Opening and closing, like an app in iOS 26: the card grows out of the pill on a spring, its
+    // Opening and closing, like an app in iOS 26: the card grows out of the pill and settles, its
     // corners flowing from the pill's round ends to the card's radius, the glass bent along the moving edge.
-    private const double CloseSeconds = 0.24;
-    private readonly Motion _growth;
+    private const double OpenSeconds = 0.34, CloseSeconds = 0.24, ShadowSeconds = 0.16;
+    private readonly Motion _growth, _shadow; // the shadow only comes once the card has arrived
+
     private readonly Grid _root = new();
     private readonly Grid _scaled = new();
     private readonly Grid _shape = new();
@@ -167,6 +168,7 @@ internal abstract partial class CardWindow : Window
         Closing += (_, _) => _closing = true;
         SizeChanged += (_, _) => Reposition();
         (_growth, _slide, _unfold) = (new Motion(ApplyFrame), new Motion(SlideFrame), new Motion(UnfoldFrame));
+        _shadow = new Motion(share => _glass.ShadowShare = share);
 
         GpuGlass.Warm();
         _backdrop = new LiveBackdrop(
@@ -180,6 +182,7 @@ internal abstract partial class CardWindow : Window
         Closed += (_, _) =>
         {
             _growth.Stop();
+            _shadow.Stop();
             StopUnfolding();
             StopSliding();
             _backdrop.Stop();
@@ -369,6 +372,7 @@ internal abstract partial class CardWindow : Window
     private void BeginAnimation(double from)
     {
         _animating = true;
+        _onItsWay = this;
         _glass.Visibility = Visibility.Hidden;
         _anim.Visibility = Visibility.Visible;
         ApplyFrame(from);
@@ -376,7 +380,7 @@ internal abstract partial class CardWindow : Window
         if (_dismissing)
             _growth.Go(from, 0, CloseSeconds, Motion.Smooth, Finish);
         else
-            _growth.Go(from, 1, Motion.SpringSeconds, Motion.Spring, EndOpening);
+            _growth.Go(from, 1, OpenSeconds, Motion.Settle, EndOpening); // not past its size: creeping back, its edge would flicker
     }
 
     /// <summary>Lays out one frame: the glass, tint and outline in the in-between shape, the month clipped to it.</summary>
@@ -388,6 +392,7 @@ internal abstract partial class CardWindow : Window
             _from.Y + (_to.Y - _from.Y) * p,
             Math.Max(1, _from.Width + (_to.Width - _from.Width) * p),
             Math.Max(1, _from.Height + (_to.Height - _from.Height) * p));
+        rect = FromScreen(ToScreen(rect)); // whole pixels, or the thin line around it is now sharp, now two pixels wide and dim
         var radius = Math.Min(_fromRadius + (_toRadius - _fromRadius) * Math.Clamp(p, 0, 1), Math.Min(rect.Width, rect.Height) / 2);
 
         Canvas.SetLeft(_moving, rect.X);
@@ -409,12 +414,15 @@ internal abstract partial class CardWindow : Window
     private void EndOpening()
     {
         _animating = false;
+        Arrived();
         _anim.Visibility = Visibility.Collapsed;
         _shape.Clip = null;
         if (_card.Child is UIElement month)
             month.Opacity = 1;
         FrameCrown(1);
+        _glass.ShadowShare = 0;
         _glass.Visibility = Visibility.Visible;
+        _shadow.Go(0, 1, ShadowSeconds, Motion.Smooth, () => { });
         Reposition(); // the content may have changed meanwhile
         UpdateLook();
         _backdrop.Start();

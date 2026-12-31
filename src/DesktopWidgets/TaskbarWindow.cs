@@ -143,13 +143,17 @@ internal sealed partial class TaskbarWindow : Window
         _space = new DockSpace(SpaceEnd);
         Place();
 
-        _backdrop = new LiveBackdrop(() => ScreenRect(_dock) is { } r ? (Glass.Area(r, Band(r)), _hwnd) : null, behind =>
+        _backdrop = new LiveBackdrop(() => !CardWindow.Moving && ScreenRect(_dock) is { } r ? (Glass.Area(r, Band(r)), _hwnd) : null, behind =>
         {
             (_live, _behind) = (true, behind);
             UpdateLook();
         });
         UpdateClock();
-        _tick.Tick += (_, _) => Tick();
+        _tick.Tick += (_, _) =>
+        {
+            if (!CardWindow.Moving)
+                Tick(); // else the next time
+        };
         _refresh.Tick += (_, _) =>
         {
             if (CardWindow.Moving)

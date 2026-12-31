@@ -22,7 +22,7 @@ internal abstract partial class CardWindow
     private static CardWindow? _onItsWay;
     private CardWindow? _follower; // moves along with this one
 
-    /// <summary>A card is on its way: whatever else can wait should, or it jerks.</summary>
+    /// <summary>A card is on its way, growing or sliding: whatever else can wait should, or it jerks.</summary>
     internal static bool Moving => _onItsWay is not null;
 
     /// <summary>Whether it opens this way.</summary>
@@ -73,6 +73,12 @@ internal abstract partial class CardWindow
     {
         _slide.Stop();
         _sliding = false;
+        Arrived();
+    }
+
+    /// <summary>What waited for it may go on; another card may be on its way by now.</summary>
+    private void Arrived()
+    {
         if (_onItsWay == this)
             _onItsWay = null;
     }

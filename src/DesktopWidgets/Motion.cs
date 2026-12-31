@@ -42,19 +42,6 @@ internal sealed class Motion
     /// <summary>Slow at both ends.</summary>
     public static double Smooth(double k) => k < 0.5 ? 4 * k * k * k : 1 - Math.Pow(-2 * k + 2, 3) / 2;
 
-    /// <summary>A damped spring that overshoots by about 2 % and has settled by the end of its <see cref="SpringSeconds"/>.</summary>
-    public static double Spring(double k)
-    {
-        const double damping = 0.78, stiffness = 15; // the latter in rad/s
-        if (k >= 1)
-            return 1;
-        var t = k * SpringSeconds;
-        var w = stiffness * Math.Sqrt(1 - damping * damping);
-        return 1 - Math.Exp(-damping * stiffness * t) * (Math.Cos(w * t) + damping * stiffness / w * Math.Sin(w * t));
-    }
-
-    public const double SpringSeconds = 0.55;
-
     // One that is drawn frame by frame
 
     private readonly Action<double> _frame;
