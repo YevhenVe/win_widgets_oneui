@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
 using System.Windows.Threading;
 using static DesktopWidgets.CardParts;
 
@@ -29,12 +28,6 @@ internal sealed partial class TaskbarWindow
                 _languageLook.Stop();
             UpdateLanguage();
         };
-        HwndSource.FromHwnd(_hwnd)!.AddHook((IntPtr _, int msg, IntPtr _, IntPtr input, ref bool _) =>
-        {
-            if (msg == DockLanguage.KeyMessage && DockLanguage.IsModifierUp(input))
-                LookAtLanguage();
-            return IntPtr.Zero;
-        });
         UpdateLanguage();
     }
 
@@ -49,8 +42,7 @@ internal sealed partial class TaskbarWindow
     {
         _languagePanel?.Close();
         _languageLook.Stop();
-        if (_languageOn)
-            DockLanguage.WatchKeys(_hwnd, false);
+        WinKey.ModifierUp = null;
     }
 
     /// <summary>Shows the language of the window in front. Also called with every tick, for languages added or removed and switched in other ways.</summary>
@@ -64,7 +56,8 @@ internal sealed partial class TaskbarWindow
         if (on != _languageOn)
         {
             _languageOn = on;
-            DockLanguage.WatchKeys(_hwnd, on);
+            // Windows doesn't tell others about a switch, but its shortcuts for it all have a modifier key.
+            WinKey.ModifierUp = on ? () => Dispatcher.InvokeAsync(LookAtLanguage) : null;
             ShowButtons();
         }
         if (!on)

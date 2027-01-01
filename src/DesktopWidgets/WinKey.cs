@@ -13,6 +13,9 @@ namespace DesktopWidgets;
 /// Windows key itself is registered as a hotkey for that: it arrives when it goes down, with the right to take the
 /// focus. From then on a window of ours is in front and the hook gets the rest; if it turns out to be a combination,
 /// the other window is put back in front before the second key gets through.
+///
+/// Nothing else in this process may register the keyboard for raw input: while a window of ours is in front, Windows
+/// then leaves this hook out, and the key that should close the Start menu opens Windows' own.
 /// </summary>
 internal static class WinKey
 {
@@ -27,6 +30,9 @@ internal static class WinKey
 
     /// <summary>Whether the key is ours now; else everything goes on to Windows.</summary>
     public static volatile bool Enabled;
+
+    /// <summary>Shift, Ctrl, Alt or the Windows key was let go. Called within the hook, so it may only pass it on.</summary>
+    public static volatile Action? ModifierUp;
 
     /// <param name="pressed">Called on a thread of its own.</param>
     public static void Start(Action pressed)
@@ -97,6 +103,8 @@ internal static class WinKey
         if (code == 0 && info.Extra != Mark)
         {
             var down = message is 0x0100 or 0x0104; // WM_KEYDOWN, WM_SYSKEYDOWN
+            if (!down && info.Key is LeftWin or RightWin or >= 0x10 and <= 0x12 or >= 0xA0 and <= 0xA5)
+                ModifierUp?.Invoke();
             if (info.Key is LeftWin or RightWin)
             {
                 if (down)

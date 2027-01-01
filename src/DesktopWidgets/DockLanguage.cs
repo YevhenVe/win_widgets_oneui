@@ -106,43 +106,6 @@ internal static class DockLanguage
     /// <summary>Asks that window to switch, as Windows' own shortcut does. A window run as administrator can't be asked.</summary>
     public static void Use(Layout layout, IntPtr window) => PostMessage(window, 0x0050, IntPtr.Zero, layout.Handle); // WM_INPUTLANGCHANGEREQUEST
 
-    /// <summary>
-    /// Windows doesn't tell others about a switch, but its shortcuts for it all have a modifier key. This has the keys
-    /// reported to that window, without holding them up as a hook would.
-    /// </summary>
-    public static void WatchKeys(IntPtr window, bool on)
-    {
-        var keyboard = new RawDevice { Page = 1, Usage = 6, Flags = on ? 0x100u : 1u, Window = on ? window : IntPtr.Zero }; // also in the background; remove
-        RegisterRawInputDevices(ref keyboard, 1, Marshal.SizeOf<RawDevice>());
-    }
-
-    public const int KeyMessage = 0x00FF; // WM_INPUT
-
-    /// <summary>Whether a message from <see cref="WatchKeys"/> is the release of Shift, Ctrl, Alt or the Windows key.</summary>
-    public static bool IsModifierUp(IntPtr message)
-    {
-        var size = Marshal.SizeOf<RawKey>();
-        return GetRawInputData(message, 0x10000003, out var key, ref size, Marshal.OffsetOf<RawKey>(nameof(RawKey.Code)).ToInt32()) > 0
-            && key.Type == 1 && (key.Flags & 1) != 0 && key.Key is 0x10 or 0x11 or 0x12 or 0x5B or 0x5C;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RawDevice
-    {
-        public ushort Page, Usage;
-        public uint Flags;
-        public IntPtr Window;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RawKey
-    {
-        public uint Type, Size;
-        public IntPtr Device, Parameter;
-        public ushort Code, Flags, Reserved, Key;
-        public uint Message, Extra;
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct ThreadInfo
     {
@@ -169,12 +132,6 @@ internal static class DockLanguage
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    private static extern bool RegisterRawInputDevices(ref RawDevice devices, int count, int size);
-
-    [DllImport("user32.dll")]
-    private static extern int GetRawInputData(IntPtr input, uint command, out RawKey data, ref int size, int headerSize);
 
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     private static extern int SHLoadIndirectString(string source, StringBuilder text, int size, IntPtr reserved);
