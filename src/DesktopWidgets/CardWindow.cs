@@ -186,6 +186,7 @@ internal abstract partial class CardWindow : Window
             StopUnfolding();
             StopSliding();
             _backdrop.Stop();
+            StopWatchingFront();
             Glass.Changed -= UpdateLook;
         };
     }
@@ -240,8 +241,38 @@ internal abstract partial class CardWindow : Window
     /// <summary>So that it closes when it loses it again.</summary>
     protected internal void TakeFocus()
     {
+        var hwnd = new WindowInteropHelper(this).Handle;
         if (!Activate())
-            Native.SetForegroundWindow(new WindowInteropHelper(this).Handle);
+            Native.SetForegroundWindow(hwnd);
+        if (Native.GetForegroundWindow() != hwnd)
+            WatchFront();
+    }
+
+    private IntPtr _frontHook;
+    private Native.WinEventProc? _onFront; // kept, as Windows calls it
+
+    /// <summary>
+    /// Windows refused the focus, as it does while its own panels are open (notifications, quick settings). WPF takes
+    /// the card for active all the same and never hears that it isn't any more, so the card would stay for good:
+    /// the next window that comes to the front closes it.
+    /// </summary>
+    private void WatchFront()
+    {
+        if (_frontHook != IntPtr.Zero)
+            return;
+        _onFront = (_, _, front, _, _, _, _) =>
+        {
+            if (!StaysOpen && front != new WindowInteropHelper(this).Handle)
+                CloseOnce();
+        };
+        _frontHook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _onFront, 0, 0, Native.WINEVENT_OUTOFCONTEXT);
+    }
+
+    private void StopWatchingFront()
+    {
+        if (_frontHook != IntPtr.Zero)
+            Native.UnhookWinEvent(_frontHook);
+        _frontHook = IntPtr.Zero;
     }
 
     /// <summary>Closes the card, folding it back into where it came from first when animations are on.</summary>
@@ -249,6 +280,7 @@ internal abstract partial class CardWindow : Window
     {
         if (_closing || _dismissing || _resting)
             return;
+        StopWatchingFront();
         if (SlidesNow && _placed && !_hidden)
         {
             _dismissing = true;
