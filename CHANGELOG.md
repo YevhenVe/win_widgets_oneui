@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.2 — 2027-01-01
+
+### Fixed
+- Own taskbar: a card opened while the notification panel or the quick settings of Windows was open, such as the calendar, stayed on the screen however often you clicked elsewhere, until its button was clicked again. Now it closes like any other.
+
 ## 1.7.1 — 2026-12-31
 
 ### Fixed
