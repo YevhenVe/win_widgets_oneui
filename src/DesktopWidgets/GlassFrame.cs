@@ -11,7 +11,7 @@ namespace DesktopWidgets;
 /// <summary>A picture framed in glass, on the upper edge of a card.</summary>
 internal sealed class GlassFrame : Glass
 {
-    private const double Edge = 7; // of glass around the picture
+    public const double Edge = 7; // of glass around the picture
 
     private readonly double _radius; // at Roundness 100 %
     private readonly Path _photo = new();

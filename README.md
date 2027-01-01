@@ -116,7 +116,7 @@ Don't add `EnableCompressionInSingleFile`: the compressed assemblies get unpacke
 
 ## How it works
 
-- **C# / .NET 10 / WPF**, no third-party packages; Win32 and shell APIs are called via P/Invoke.
+- **C# / .NET 10 / WPF**, no third-party packages; Win32 and shell APIs are called via P/Invoke. The phone's background is enlarged with the weights of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (`Model\`, BSD 3-Clause, © 2021 Xintao Wang).
 - **Blur**: Windows 11's own backdrops don't work here (acrylic turns opaque on inactive windows, the legacy accent blur renders black). Since widgets sit directly on the desktop, the app instead reads every monitor's wallpaper through `IDesktopWallpaper`, composes and blurs it once, and paints the matching slice behind each widget (`Backdrop.cs`). A `FileSystemWatcher` on Windows' transcoded wallpaper copy detects wallpaper changes.
 - **Live glass**: the own taskbar and the open panels show what is behind them. The screen is captured and compared on another thread (`LiveBackdrop.cs`), and Direct3D 11 compute shaders blur and bend it (`GpuGlass.cs`), with the processor as a fallback. The device is let go after half a minute without use.
 - **Desktop layer**: `WM_WINDOWPOSCHANGING` is intercepted to keep the windows just above `Progman` (`WidgetWindow.cs`).
@@ -133,7 +133,7 @@ Don't add `EnableCompressionInSingleFile`: the compressed assemblies get unpacke
 | `CardWindow.cs`, `CalendarWindow.cs` | Card that grows out of what was clicked; the calendar |
 | `TaskbarHost.cs`, `TaskbarWindow.cs`, `TaskbarTray.cs`, `TaskbarApps.cs`, `TaskbarPreview.cs`, `TaskbarStart.cs`, `TaskbarCover.cs`, `TaskbarDrop.cs` | Own taskbar: its process, the dock, notification icons, apps, window previews, the menu on Start, making way for maximized windows, dropped files |
 | `Glass.cs`, `GlassPopup.cs`, `GlassFrame.cs`, `Plate.cs`, `Motion.cs`, `Menus.cs`, `CardParts.cs`, `DockCard.cs`, `Toggle.cs` | The shared parts: the glass everything is made of, the same for menus and tooltips and for picture frames, the plate under the mouse, all animation, menus, the buttons and lines of cards, the base of the dock's cards, the switch |
-| `StartMenu.cs`, `StartApps.cs`, `PhoneCard.cs`, `Avatar.cs` | The dock's Start menu: its cards, the installed apps, the phone from Phone Link, the user's picture |
+| `StartMenu.cs`, `StartApps.cs`, `PhoneCard.cs`, `Enlarger.cs`, `Avatar.cs` | The dock's Start menu: its cards, the installed apps, the phone from Phone Link, the user's picture |
 | `TaskbarSound.cs`, `TaskbarWifi.cs`, `TaskbarBattery.cs`, `TaskbarLanguage.cs` with `DockSound.cs`, `DockWifi.cs`, `DockBattery.cs`, `DockLanguage.cs` | Its sound, Wi-Fi and battery panels, the input language, and what they read from Windows |
 | `LiquidGlass.cs`, `GpuGlass.cs`, `LiveBackdrop.cs` | The glass, the same on the graphics card, and following what is behind it |
 | `WorldClock.cs` | Time in other cities |

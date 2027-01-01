@@ -907,9 +907,11 @@ internal sealed partial class TaskbarWindow
 
         private void Fill()
         {
-            SetCrown(Frame(86, 150, 28, _card.Wallpaper, "\uE8EA", _card.Name ?? Strings.StartPhone, () => Open(_card.Link)), StartMenuPanel.Above);
+            const double width = 86, height = 150;
+            int Pixels(double side) => (int)Math.Round((side - 2 * GlassFrame.Edge) * CardScale * Screens.Primary().Scale);
+            SetCrown(Frame(width, height, 28, _card.Background(Pixels(width), Pixels(height)), "\uE8EA", _card.Name ?? Strings.StartPhone, () => Open(_card.Link)), StartMenuPanel.Above);
             _list.Children.Clear();
-            _list.Children.Add(new TextBlock { Text = _card.Name, FontSize = 15, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 110, 0, 6) });
+            _list.Children.Add(new TextBlock { Text = _card.Name, FontSize = 15, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, height - 40, 0, 6) });
             var status = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 14) };
             foreach (var (picture, text, tip) in _card.Status)
             {

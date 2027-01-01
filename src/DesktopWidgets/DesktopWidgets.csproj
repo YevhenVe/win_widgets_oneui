@@ -26,6 +26,7 @@
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
     <!-- Built-in languages; files in a languages folder next to the exe add more or override these. -->
     <EmbeddedResource Include="Languages\*.json" LogicalName="lang.%(Filename).json" />
+    <EmbeddedResource Include="Model\enlarger.bin" LogicalName="enlarger.bin" />
   </ItemGroup>
 
 </Project>

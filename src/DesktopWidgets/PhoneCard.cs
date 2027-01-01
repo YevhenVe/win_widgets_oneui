@@ -2,9 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace DesktopWidgets;
 
@@ -164,6 +168,137 @@ internal sealed class PhoneCard
         catch (Exception)
         {
             return null;
+        }
+    }
+
+    /// <summary>The phone's background, enlarged: BGR32, and where its file is. Without pixels it is still being made.</summary>
+    private sealed record Large(string File, int Width, int Height)
+    {
+        public byte[]? Pixels;
+        public Action? Ready;
+    }
+
+    private const double NetworkShare = 0.4;
+
+    private static Large? _large;
+
+    /// <summary>
+    /// The background at exactly that size in screen pixels, so that nothing is left to be scaled as it is drawn, which
+    /// makes steps in it. Phone Link gives it only 60 pixels wide: it is enlarged once and kept in a file until the phone
+    /// has another one. Until that is done the small one is shown, and then becomes clear by itself.
+    /// </summary>
+    public ImageSource? Background(int width, int height)
+    {
+        if (Wallpaper is not BitmapSource small)
+            return Wallpaper;
+        int w = small.PixelWidth, h = small.PixelHeight;
+        var pixels = PixelsOf(small);
+        var shown = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
+        void Show(byte[] from, int fromWidth, int fromHeight)
+        {
+            var result = Enlarger.Fit(from, fromWidth, fromHeight, width, height);
+            if (from != pixels)
+            {
+                // The network makes the edges clear but invents hard shadows in faces, so most of it stays as it was sent.
+                var sent = Enlarger.Fit(pixels, w, h, width, height);
+                for (var i = 0; i < result.Length; i++)
+                    result[i] = (byte)(sent[i] + (result[i] - sent[i]) * NetworkShare);
+            }
+            shown.WritePixels(new Int32Rect(0, 0, width, height), result, width * 4, 0);
+        }
+        if (w * h > 20000) // large enough as it is
+        {
+            Show(pixels, w, h);
+            return shown;
+        }
+
+        const int times = Enlarger.Times;
+        var file = Path.Combine(SettingsStore.Dir, $"phone-{Convert.ToHexString(SHA256.HashData(pixels))[..16]}.png");
+        if (_large?.File != file)
+        {
+            var made = _large = new Large(file, w * times, h * times);
+            if (Kept(file) is { } kept && (kept.PixelWidth, kept.PixelHeight) == (made.Width, made.Height))
+                made.Pixels = PixelsOf(kept);
+            else
+                Make(made, pixels, w, h);
+        }
+        var large = _large;
+        if (large.Pixels is { } ready)
+            Show(ready, large.Width, large.Height);
+        else
+        {
+            Show(pixels, w, h);
+            large.Ready += () => Show(large.Pixels!, large.Width, large.Height);
+        }
+        return shown;
+    }
+
+    private static void Make(Large large, byte[] small, int w, int h)
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        new Thread(() =>
+        {
+            try
+            {
+                var result = Enlarger.Enlarge(small, w, h);
+                Keep(BitmapSource.Create(large.Width, large.Height, 96, 96, PixelFormats.Bgr32, null, result, large.Width * 4), large.File);
+                dispatcher.InvokeAsync(() =>
+                {
+                    large.Pixels = result;
+                    large.Ready?.Invoke();
+                    large.Ready = null;
+                }, DispatcherPriority.Background);
+            }
+            catch (Exception)
+            {
+                // The small one stays.
+            }
+        }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Phone background" }.Start();
+    }
+
+    private static byte[] PixelsOf(BitmapSource picture)
+    {
+        var pixels = new byte[picture.PixelWidth * picture.PixelHeight * 4];
+        new FormatConvertedBitmap(picture, PixelFormats.Bgr32, null, 0).CopyPixels(pixels, picture.PixelWidth * 4, 0);
+        return pixels;
+    }
+
+    private static BitmapSource? Kept(string file)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(file))
+                return null;
+            using var stream = System.IO.File.OpenRead(file);
+            var picture = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            picture.Freeze();
+            return picture;
+        }
+        catch (Exception)
+        {
+            return null; // made anew
+        }
+    }
+
+    /// <summary>Saves it, and deletes the one of the background before.</summary>
+    private static void Keep(BitmapSource picture, string file)
+    {
+        try
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(picture));
+            using (var stream = System.IO.File.Create(file + ".new"))
+                encoder.Save(stream);
+            System.IO.File.Move(file + ".new", file, overwrite: true);
+            foreach (var old in Directory.GetFiles(SettingsStore.Dir, "phone-*.png"))
+            {
+                if (!string.Equals(old, file, StringComparison.OrdinalIgnoreCase))
+                    System.IO.File.Delete(old);
+            }
+        }
+        catch (Exception)
+        {
+            // Made again at the next start.
         }
     }
 

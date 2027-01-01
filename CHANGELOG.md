@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Own taskbar: the phone's background in Start is clearer. Phone Link gives only a tiny picture of it, which is now enlarged once on your PC by a small neural network (Real-ESRGAN) and kept until the phone has another background.
+
+### Fixed
+- Own taskbar: with more than one input language, pressing the Windows key again to close Start could open Windows' own Start on top of it.
+
 ## 1.7.2 — 2027-01-01
 
 ### Fixed
